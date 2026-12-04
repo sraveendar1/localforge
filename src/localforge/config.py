@@ -60,7 +60,9 @@ IMAGE_MODEL_CHOICES: dict[str, list[str]] = {
         "gemini/gemini-3.1-flash-image-preview",
         "gemini/gemini-2.5-flash-image",
         "gemini/gemini-3-pro-image-preview",
-        "gemini/imagen-3.0-generate-001",
+        # (Imagen 3 used to be last here; LiteLLM's model list no longer has it, so offering it
+        # would hand the user a model that can't be called. Every entry must stay in that list:
+        # tests/test_setup_flow.py::test_every_curated_gemini_image_model_is_one_litellm_knows.)
     ],
 }
 

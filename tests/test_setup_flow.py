@@ -348,11 +348,14 @@ def test_terminal_doctor_reports_a_rejected_key(monkeypatch):
 
 def test_the_image_picker_lists_gemini_models_from_the_key_with_prices(tmp_path, monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", GKEY)
-    monkeypatch.setattr(provider_check, "gemini_image_models", lambda k: ["gemini/gemini-3.1-flash-image-preview", "gemini/imagen-3.0-generate-001"])
+    monkeypatch.setattr(provider_check, "gemini_image_models", lambda k: ["gemini/gemini-3.1-flash-image-preview", "gemini/gemini-2.5-flash-image"])
     server, out = _server(tmp_path)
     server.handle({"type": "delegate_options_request", "modality": "image"})
     cloud = _last(out, "delegate_options")["cloud"]
-    assert [(c["model"], c["price_usd"]) for c in cloud] == [("gemini/gemini-3.1-flash-image-preview", 0.045), ("gemini/imagen-3.0-generate-001", 0.04)]
+    # prices come from LiteLLM's own list (they change), so compare against it, not a fixed number
+    expected = [(m, provider_check.image_price(m)) for m in ("gemini/gemini-3.1-flash-image-preview", "gemini/gemini-2.5-flash-image")]
+    assert all(price for _, price in expected)
+    assert [(c["model"], c["price_usd"]) for c in cloud] == expected
 
 
 def test_when_googles_list_cant_be_read_the_curated_gemini_image_models_are_used(tmp_path, monkeypatch):
@@ -422,13 +425,14 @@ def test_the_key_is_sent_in_a_header_never_the_url(monkeypatch):
 def test_gemini_image_models_are_only_those_the_key_lists_and_litellm_can_call(monkeypatch):
     body = {"models": [
         {"name": "models/gemini-3.1-flash-image-preview"}, {"name": "models/gemini-2.5-flash-image"},
-        {"name": "models/imagen-3.0-generate-001"}, {"name": "models/gemini-2.5-pro"},          # text: not an image model
+        {"name": "models/imagen-3.0-generate-001"},                                             # retired: LiteLLM no longer lists it, so it isn't offered
+        {"name": "models/gemini-2.5-pro"},                                                      # text: not an image model
         {"name": "models/imagen-99-made-up"},                                                   # image-ish, but LiteLLM can't call it
     ]}
     _http(monkeypatch, 200, body)
     found = provider_check.gemini_image_models(GKEY)
-    assert found[0] == "gemini/gemini-3.1-flash-image-preview" and "gemini/imagen-3.0-generate-001" in found
-    assert "gemini/gemini-2.5-pro" not in found and "gemini/imagen-99-made-up" not in found
+    assert found[0] == "gemini/gemini-3.1-flash-image-preview" and "gemini/gemini-2.5-flash-image" in found
+    assert "gemini/gemini-2.5-pro" not in found and "gemini/imagen-99-made-up" not in found and "gemini/imagen-3.0-generate-001" not in found
 
 
 def test_gemini_image_models_is_empty_when_the_list_cant_be_read(monkeypatch):
