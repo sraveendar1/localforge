@@ -483,6 +483,13 @@ function App() {
             </div>
           )}
           <ApprovalPanel approvals={chat.approvals} onDecide={decide} />
+          {chat.pushProposal && (
+            <PushReview
+              proposal={chat.pushProposal}
+              onConfirm={(message, confirmMain) => { send({ type: "push_confirm", id: chat.pushProposal!.id, message, confirm_main: confirmMain }); setChat(s => ({ ...s, pushProposal: null })); }}
+              onCancel={() => { send({ type: "push_cancel", id: chat.pushProposal!.id }); setChat(s => ({ ...s, pushProposal: null })); }}
+            />
+          )}
           <SlashMenu matches={slashMatches} activeIndex={slashActive} onPick={name => { setInput(name + " "); setSlashActive(0); }} />
           {attachedImage && (
             <div className="mx-3 mt-2 flex items-center gap-2 rounded-sm border border-mx-dim bg-mx-panel2 p-2">
@@ -580,13 +587,6 @@ function App() {
           <Curtain title="System"><SystemPanel stats={chat.systemStats} /></Curtain>
         </RightPanel>}
       </div>
-      {chat.pushProposal && (
-        <PushReview
-          proposal={chat.pushProposal}
-          onConfirm={(message, confirmMain) => { send({ type: "push_confirm", id: chat.pushProposal!.id, message, confirm_main: confirmMain }); setChat(s => ({ ...s, pushProposal: null })); }}
-          onCancel={() => { send({ type: "push_cancel", id: chat.pushProposal!.id }); setChat(s => ({ ...s, pushProposal: null })); }}
-        />
-      )}
       {upgradesOpen && <UpgradesDialog upgrade={chat.upgrade} pulls={chat.pulls} connected={chat.connected} onUpgrade={onUpgrade} onClose={() => setUpgradesOpen(false)} />}
       {connectorsOpen && <ConnectorsDialog items={chat.connectors} result={chat.connectorResult} send={send} running={chat.running} onClose={() => setConnectorsOpen(false)} />}
       {helpOpen && (
