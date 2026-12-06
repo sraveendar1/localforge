@@ -235,3 +235,87 @@ def test_a_git_push_run_by_a_task_is_always_asked_even_with_auto_approve(repo, m
     assert asked[0][0] == "push" and asked[0][1].startswith("⚠ Push to main")
     assert any(t == "approval_request" for t, _ in s.events) and not any(t == "approval_auto" for t, _ in s.events)
     assert ws.run_command("echo hello").strip().endswith("hello")  # ordinary commands still auto-approve
+
+
+# --- classic tokens, certificates, SSH remotes ---------------------------------------------------
+
+class _Resp:
+    def __init__(self, status, body=None, headers=None):
+        self.status_code, self._body, self.headers = status, body or {}, headers or {}
+
+    def json(self):
+        return self._body
+
+
+def test_the_token_check_uses_httpx_not_pythons_own_client(monkeypatch):
+    # The packaged Mac app's built-in client can't find the system certificates; httpx carries its own.
+    import httpx
+    seen = {}
+
+    def get(url, headers, timeout):
+        seen.update(url=url, auth=headers["Authorization"])
+        return _Resp(200, {"login": "octocat"}, {"x-oauth-scopes": "repo, workflow"})
+
+    monkeypatch.setattr(httpx, "get", get)
+    assert connectors.verify_github("ghp_" + "a" * 36) == ("octocat", "")
+    assert seen["url"] == "https://api.github.com/user" and seen["auth"].startswith("Bearer ghp_")
+    assert "urllib" not in open(connectors.__file__).read()
+
+
+def test_a_classic_token_without_repo_scope_is_refused_with_how_to_fix(monkeypatch):
+    import httpx
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: _Resp(200, {"login": "octocat"}, {"x-oauth-scopes": "read:user, gist"}))
+    login, why = connectors.verify_github("ghp_" + "a" * 36)
+    assert login is None and "repo" in why and "Tokens (classic)" in why
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: _Resp(200, {"login": "octocat"}, {"x-oauth-scopes": "public_repo"}))
+    assert connectors.verify_github("ghp_" + "a" * 36)[0] == "octocat"
+
+
+def test_a_fine_grained_token_has_no_scope_header_and_is_accepted(monkeypatch):
+    import httpx
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: _Resp(200, {"login": "octocat"}))
+    assert connectors.verify_github("github_pat_" + "a" * 40)[0] == "octocat"
+
+
+def test_network_and_rejection_errors_are_explained(monkeypatch):
+    import httpx
+
+    def boom(*a, **k):
+        raise httpx.ConnectError("[SSL: CERTIFICATE_VERIFY_FAILED]")
+
+    monkeypatch.setattr(httpx, "get", boom)
+    assert "couldn't reach GitHub" in connectors.verify_github("ghp_" + "a" * 36)[1]
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: _Resp(401))
+    assert "rejected" in connectors.verify_github("ghp_" + "a" * 36)[1]
+
+
+@pytest.mark.parametrize("pasted", [
+    "  ghp_" + "a" * 36 + "\n", '"ghp_' + "a" * 36 + '"', "token ghp_" + "a" * 36, "Bearer ghp_" + "a" * 36, "ghp_" + "a" * 18 + "\n" + "a" * 18,
+])
+def test_a_pasted_token_is_cleaned(pasted):
+    assert connectors.clean_token(pasted) == "ghp_" + "a" * 36
+
+
+def test_an_ssh_remote_is_pushed_over_https_with_the_token(repo, monkeypatch):
+    root, _ = repo
+    seen = []
+    real = subprocess.run
+
+    def run(cmd, **k):
+        if "push" in cmd:
+            seen.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, "", "")
+        return real(cmd, **k)
+
+    git(root, "remote", "set-url", "origin", "git@github.com:me/proj.git")
+    monkeypatch.setattr(connectors.subprocess, "run", run)
+    ok, _ = connectors.upload(root, "x")
+    cmd = " ".join(seen[0])
+    assert ok and "url.https://github.com/.insteadOf=git@github.com:" in cmd and "credential.helper=" in cmd
+    assert "extraheader=AUTHORIZATION: basic" in cmd
+
+
+def test_a_refused_push_says_what_to_do():
+    assert "Contents: Read and write" in connectors.push_hint("remote: Permission to me/x.git denied to octocat. 403")
+    assert "Reconnect" in connectors.push_hint("fatal: Authentication failed for 'https://github.com/me/x.git/'")
+    assert "pull them first" in connectors.push_hint("! [rejected] main -> main (fetch first)")

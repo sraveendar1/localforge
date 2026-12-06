@@ -18,8 +18,6 @@ import json
 import os
 import re
 import subprocess
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 from localforge import config, memory
@@ -71,24 +69,47 @@ def github_token() -> str:
 
 
 def verify_github(token: str, timeout: float = 15.0) -> tuple[str | None, str]:
-    """(login, "") when GitHub accepts the token, else (None, why). The token goes in a header only."""
-    req = urllib.request.Request(
-        "https://api.github.com/user",
-        headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "User-Agent": "localforge"},
-    )
+    """(login, "") when GitHub accepts the token and it can push, else (None, why). The token goes in
+    a header only. Uses httpx (it carries its own certificate bundle): Python's built-in client in the
+    packaged Mac app can't find the system certificates, so every token looked unreachable."""
+    import httpx
+
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return str(json.load(resp).get("login") or "") or None, ""
-    except urllib.error.HTTPError as exc:
-        if exc.code in (401, 403):
-            return None, "GitHub rejected that token (it may be expired, revoked, or copied incompletely)"
-        return None, f"GitHub answered {exc.code}"
-    except (urllib.error.URLError, OSError, ValueError) as exc:
-        return None, f"couldn't reach GitHub ({getattr(exc, 'reason', exc)})"
+        resp = httpx.get(
+            "https://api.github.com/user",
+            headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "User-Agent": "localforge"},
+            timeout=timeout,
+        )
+    except httpx.HTTPError as exc:
+        return None, f"couldn't reach GitHub ({exc}). Check your internet connection or VPN, then try again"
+    if resp.status_code in (401, 403):
+        return None, "GitHub rejected that token (it may be expired, revoked, or copied incompletely)"
+    if resp.status_code != 200:
+        return None, f"GitHub answered {resp.status_code}"
+    try:
+        login = str(resp.json().get("login") or "")
+    except ValueError:
+        return None, "GitHub's answer couldn't be read"
+    # A classic token lists its scopes in this header; without "repo" (or "public_repo") it can sign in
+    # but every push fails. Fine-grained tokens don't send it, and are checked at the first push instead.
+    scopes = resp.headers.get("x-oauth-scopes")
+    if scopes is not None:
+        granted = {x.strip() for x in scopes.split(",") if x.strip()}
+        if not granted & {"repo", "public_repo"}:
+            return None, ("this classic token can't push code: it doesn't have the **repo** scope. Edit the token on "
+                          "GitHub (Settings → Developer settings → Tokens (classic)), tick **repo**, save, and paste it again")
+    return login or None, "" if login else "GitHub didn't say which account the token belongs to"
+
+
+def clean_token(raw: str) -> str:
+    """The token out of whatever was pasted: whitespace and line breaks, quotes, or a `token `/`Bearer ` prefix."""
+    text = re.sub(r"\s+", " ", raw or "").strip().strip("'\"`").strip()
+    text = re.sub(r"^(?:token|bearer)\s+", "", text, flags=re.I)
+    return text.replace(" ", "")
 
 
 def connect_github(token: str) -> tuple[bool, str]:
-    token = token.strip()
+    token = clean_token(token)
     if not re.fullmatch(r"[A-Za-z0-9_]{20,255}", token):
         return False, "That doesn't look like a GitHub token. Copy the whole token GitHub showed you (it starts with ghp_ or github_pat_)."
     login, why = verify_github(token)
@@ -108,7 +129,14 @@ def _git(root: Path, *args: str, token: str = "") -> subprocess.CompletedProcess
     cmd = ["git"]
     if token:
         basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-        cmd += ["-c", f"http.https://github.com/.extraheader=AUTHORIZATION: basic {basic}"]
+        cmd += [
+            "-c", f"http.https://github.com/.extraheader=AUTHORIZATION: basic {basic}",
+            # don't let a stale password saved in the keychain (or an SSH key) be used instead of the token
+            "-c", "credential.helper=",
+            # a repository cloned over SSH is pushed over https, so the token is what signs the push
+            "-c", "url.https://github.com/.insteadOf=git@github.com:",
+            "-c", "url.https://github.com/.insteadOf=ssh://git@github.com/",
+        ]
     env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
     return subprocess.run([*cmd, *args], cwd=root, capture_output=True, text=True, timeout=GIT_TIMEOUT, env=env, stdin=subprocess.DEVNULL)
 
@@ -204,9 +232,24 @@ def upload(root: Path, message: str, allow_protected: bool = False) -> tuple[boo
     push = _git(root, "push", "-u", "origin", branch, token=token)
     if push.returncode != 0:
         why = _clean(push.stderr or push.stdout, token)
-        hint = " The branch on GitHub has commits you don't have: pull them first." if "rejected" in why or "fetch first" in why else ""
+        hint = push_hint(why)
         return False, f"{committed}Push failed: {why}.{hint}"
     return True, f"{committed}Pushed `{branch}` to GitHub."
+
+
+def push_hint(why: str) -> str:
+    """What to do about a refused push, in words."""
+    low = why.lower()
+    if "rejected" in low or "fetch first" in low or "non-fast-forward" in low:
+        return " The branch on GitHub has commits you don't have: pull them first."
+    if "403" in low or "permission to" in low or "denied" in low:
+        return (" Your token can't write to this repository. For a classic token, tick **repo**; for a fine-grained one, "
+                "add this repository and give it Contents: Read and write. Then reconnect GitHub in Connectors.")
+    if "401" in low or "authentication failed" in low or "could not read username" in low:
+        return " GitHub didn't accept the saved token (expired or revoked?). Reconnect GitHub in Connectors with a new one."
+    if "not found" in low or "repository not found" in low:
+        return " GitHub can't see this repository with your token: check the remote URL, and that the token can access private repositories."
+    return ""
 
 
 def summary(root: Path) -> list[dict]:
