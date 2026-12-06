@@ -1081,6 +1081,8 @@ class StdioServer:
             threading.Thread(
                 target=self._save_api_key, args=(str(message.get("provider", "")), str(message.get("key", ""))), daemon=True
             ).start()
+        elif message_type == "transcribe_audio":
+            threading.Thread(target=self._transcribe_audio, args=(message.get("id"), str(message.get("data", "")), str(message.get("mime", ""))), daemon=True).start()
         elif message_type == "setup_use_login":
             threading.Thread(target=self._use_login, args=(str(message.get("provider", "")),), daemon=True).start()
         elif message_type == "setup_choose_orchestrator":
@@ -1371,6 +1373,12 @@ class StdioServer:
             self.emit("setup_status", **_setup_status(self.frontier_model, self.cli_provider))
         except Exception:  # noqa: BLE001 - a status panel must never take the session down
             pass
+
+    def _transcribe_audio(self, request_id: object, data: str, mime: str) -> None:
+        from . import transcribe
+
+        text, problem = transcribe.transcribe(data, mime)
+        self.emit("voice_transcript", id=request_id, ok=text is not None, text=text or "", message=problem or "")
 
     def _setup_result(self, ok: bool, message: str) -> None:
         self.emit("setup_result", ok=ok, message=message)

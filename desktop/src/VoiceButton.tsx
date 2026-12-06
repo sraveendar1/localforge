@@ -55,22 +55,102 @@ const unknown = (code: string): Problem => ({
   code,
 });
 
-export function VoiceButton({ value, onChange, disabled }: { value: string; onChange: (text: string) => void; disabled?: boolean }) {
+const MAX_RECORD_MS = 120_000;
+const RECORD_TYPES = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus", "audio/ogg"];
+// Speech-service failures where recording the audio and transcribing it in the backend is the way on.
+const FALL_BACK_ON = new Set(["service-not-allowed", "not-allowed", "network", "language-not-supported"]);
+
+function toBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(",")[1] ?? "");
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+type Transcript = { id: number; ok: boolean; text: string; message: string } | null;
+
+export function VoiceButton({ value, onChange, send, transcript, disabled }: {
+  value: string; onChange: (text: string) => void; send?: (obj: object) => void; transcript?: Transcript; disabled?: boolean;
+}) {
   const [listening, setListening] = useState(false);
+  const [recording, setRecording] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
+  const recorder = useRef<MediaRecorder | null>(null);
+  const stream = useRef<MediaStream | null>(null);
+  const requestId = useRef(0);
+  const timer = useRef<number | undefined>(undefined);
+  const valueRef = useRef(value);
+  valueRef.current = value;
   const [problem, setProblem] = useState<Problem | null>(null);
   const rec = useRef<Recognition | null>(null);
   const base = useRef("");  // what was already in the box when listening began
-  const supported = speechSupported();
 
-  useEffect(() => () => rec.current?.abort(), []);
+  useEffect(() => () => { rec.current?.abort(); window.clearTimeout(timer.current); recorder.current?.stop(); stream.current?.getTracks().forEach(t => t.stop()); }, []);
 
-  function stop() { rec.current?.stop(); }
+  // The backend's answer to a recording: the words go in the box, or the reason they couldn't.
+  useEffect(() => {
+    if (!transcript || transcript.id !== requestId.current || !transcribing) return;
+    setTranscribing(false);
+    if (transcript.ok) {
+      const cur = valueRef.current;
+      onChange((cur && !/\s$/.test(cur) ? cur + " " : cur) + transcript.text);
+    } else {
+      setProblem({ title: "I couldn't turn that recording into text.", steps: transcript.message + DICTATION_TIP });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [transcript]);
+
+  function stop() { if (recording) stopRecording(); else rec.current?.stop(); }
+
+  // Record the audio ourselves and have the backend transcribe it. Used where the web view has no
+  // speech recognition (common on macOS) or the system's speech service refuses.
+  function startRecording() {
+    setProblem(null);
+    const md = navigator.mediaDevices;
+    if (!send || !md?.getUserMedia || typeof MediaRecorder === "undefined") {
+      return setProblem({ title: "Voice input isn't available in this window.", steps: "This window can't record audio. Type your message" + (MAC ? ", or dictate with macOS itself: press the Fn key twice." : ".") });
+    }
+    md.getUserMedia({ audio: true }).then(media => {
+      stream.current = media;
+      const type = RECORD_TYPES.find(t => MediaRecorder.isTypeSupported?.(t)) ?? "";
+      const r = type ? new MediaRecorder(media, { mimeType: type }) : new MediaRecorder(media);
+      const chunks: Blob[] = [];
+      r.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
+      r.onstop = async () => {
+        window.clearTimeout(timer.current);
+        media.getTracks().forEach(t => t.stop());
+        stream.current = null;
+        setRecording(false);
+        const blob = new Blob(chunks, { type: r.mimeType || type || "audio/webm" });
+        if (!blob.size) return setProblem({ title: "Nothing was recorded.", steps: "Click the microphone, speak, then click it again." });
+        try {
+          requestId.current += 1;
+          setTranscribing(true);
+          send({ type: "transcribe_audio", id: requestId.current, mime: blob.type, data: await toBase64(blob) });
+        } catch {
+          setTranscribing(false);
+          setProblem({ title: "The recording couldn't be read.", steps: "Try again." });
+        }
+      };
+      recorder.current = r;
+      r.start();
+      setRecording(true);
+      timer.current = window.setTimeout(stopRecording, MAX_RECORD_MS);
+    }, err => {
+      const name = String(err?.name ?? "");
+      setProblem(name === "NotFoundError" ? MESSAGES["audio-capture"] : name === "NotAllowedError" || name === "SecurityError" ? { ...MIC_BLOCKED, code: name } : unknown(name || "microphone"));
+    });
+  }
+
+  function stopRecording() { if (recorder.current && recorder.current.state !== "inactive") recorder.current.stop(); }
 
   function start() {
     setProblem(null);
     const w = window as any;
     const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
-    if (!Ctor) return setProblem({ title: "Voice input isn't available in this window.", steps: "This system's web view has no speech recognition. Type your message" + (MAC ? ", or dictate with macOS itself: press the Fn key twice." : ".") });
+    if (!Ctor) return startRecording();  // no built-in speech recognition: record and transcribe in the backend
     // Check the microphone first, on its own: a refusal here is a microphone problem, not a speech one.
     const md = navigator.mediaDevices;
     if (md?.getUserMedia) {
@@ -97,6 +177,7 @@ export function VoiceButton({ value, onChange, disabled }: { value: string; onCh
     r.onerror = e => {
       setListening(false);
       if (e.error === "aborted") return;  // the user (or a restart) stopped it: not a problem
+      if (FALL_BACK_ON.has(e.error) && send) return startRecording();  // the system's speech service won't: record instead
       setProblem(MESSAGES[e.error] ? { ...MESSAGES[e.error], code: e.error } : unknown(String(e.error)));
     };
     r.onend = () => setListening(false);
@@ -109,14 +190,14 @@ export function VoiceButton({ value, onChange, disabled }: { value: string; onCh
       <button
         type="button"
         data-testid="voice-button"
-        aria-pressed={listening}
-        aria-label={listening ? "Stop voice input" : "Start voice input"}
-        title={!supported ? "Voice input isn't available in this window" : listening ? "Listening… click to stop" : "Speak your message"}
-        disabled={disabled}
-        onClick={() => (listening ? stop() : start())}
-        className={"rounded-sm border px-3 py-2 text-sm disabled:border-mx-dim disabled:text-mx-muted " + (listening ? "animate-pulse border-mx-red text-mx-red" : "border-mx-dim bg-mx-panel2 text-mx-mid hover:border-mx-mid hover:text-mx-bright")}
+        aria-pressed={listening || recording}
+        aria-label={listening || recording ? "Stop voice input" : "Start voice input"}
+        title={transcribing ? "Turning your recording into text…" : recording ? "Recording… click to stop" : listening ? "Listening… click to stop" : "Speak your message"}
+        disabled={disabled || transcribing}
+        onClick={() => (listening || recording ? stop() : start())}
+        className={"rounded-sm border px-3 py-2 text-sm disabled:border-mx-dim disabled:text-mx-muted " + (listening || recording ? "animate-pulse border-mx-red text-mx-red" : "border-mx-dim bg-mx-panel2 text-mx-mid hover:border-mx-mid hover:text-mx-bright")}
       >
-        {listening ? "■" : "🎤"}
+        {transcribing ? "…" : listening || recording ? "■" : "🎤"}
       </button>
       {problem && (
         <div role="alert" data-testid="voice-problem" className="absolute bottom-full left-0 z-20 mb-1 w-80 rounded-sm border border-mx-amber bg-mx-bg p-2 text-[11px]">

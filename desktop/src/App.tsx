@@ -463,7 +463,7 @@ function App() {
             >
               📎
             </button>
-            <VoiceButton value={input} onChange={setInput} disabled={!chat.connected || !!chat.trustRequired} />
+            <VoiceButton value={input} onChange={setInput} send={send} transcript={chat.voiceTranscript} disabled={!chat.connected || !!chat.trustRequired} />
             <textarea
               ref={inputRef}
               rows={3}

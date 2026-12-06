@@ -135,6 +135,7 @@ export type ChatState = {
   setup: SetupStatus | null;
   setupChecks: SetupChecks | null;
   setupResult: SetupResult | null;
+  voiceTranscript: { id: number; ok: boolean; text: string; message: string } | null;
   pulls: { [model: string]: PullState };
   wizard: WizardState;
   // Per-modality delegate target (see /advanced-model): auto by default, or a
@@ -206,6 +207,7 @@ export const initialState: ChatState = {
   setup: null,
   setupChecks: null,
   setupResult: null,
+  voiceTranscript: null,
   pulls: {},
   wizard: "unknown",
   modelsSource: null,
@@ -635,6 +637,8 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
       const prev = state.pulls[name];
       return { ...state, pulls: { ...state.pulls, [name]: { ctx: String(ev.ctx ?? ""), status: "", completed: prev?.completed ?? null, total: prev?.total ?? null, done: true, ok: !!ev.ok, message: String(ev.message ?? ""), blocked: !!ev.blocked } } };
     }
+    case "voice_transcript":
+      return { ...state, voiceTranscript: { id: Number(ev.id ?? 0), ok: !!ev.ok, text: String(ev.text ?? ""), message: String(ev.message ?? "") } };
     case "setup_result": {
       const result: SetupResult = { ok: !!ev.ok, message: String(ev.message ?? ""), n: (state.setupResult?.n ?? 0) + 1 };
       // A success is worth remembering once the setup screen has gone away.
