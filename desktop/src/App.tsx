@@ -586,7 +586,9 @@ function App() {
           <Curtain title="System"><SystemPanel stats={chat.systemStats} /></Curtain>
         </RightPanel>}
       </div>
-      {upgradesOpen && <UpgradesDialog upgrade={chat.upgrade} pulls={chat.pulls} connected={chat.connected} onUpgrade={onUpgrade} onClose={() => setUpgradesOpen(false)} />}
+      {upgradesOpen && <UpgradesDialog upgrade={chat.upgrade} pulls={chat.pulls} connected={chat.connected} onUpgrade={onUpgrade} onClose={() => setUpgradesOpen(false)}
+        installed={chat.installedModels} deleteResult={chat.deleteResult} taskRunning={chat.running}
+        onRefreshInstalled={() => send({ type: "installed_models_request" })} onRemove={name => send({ type: "delete_model", model: name })} />}
       {connectorsOpen && <ConnectorsDialog items={chat.connectors} result={chat.connectorResult} send={send} running={chat.running} onClose={() => setConnectorsOpen(false)} />}
       {helpOpen && (
         <SessionHelp

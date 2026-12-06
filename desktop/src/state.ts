@@ -109,6 +109,7 @@ export type SetupResult = { ok: boolean; message: string; n: number };
 // This month's paid image spending per provider, and the user's optional monthly limit.
 export type BudgetRow = { provider: string; spent: number; limit: number | null; images: number };
 export type OrchestratorOption = { id: string; label: string; group: string; provider: string; via: string; problem?: string | null };
+export type InstalledModel = { name: string; sizeGb: number; uses: string[]; managed: boolean; blocked: string | null };
 export type GitStatus = { is_repo: boolean; branch?: string; remote?: string; on_github?: boolean; changes?: number; ahead?: number | null; error?: string };
 export type Connector = {
   id: string; name: string; description: string; connected: boolean; account: string;
@@ -145,6 +146,8 @@ export type ChatState = {
   sessionCheck: { steps: { id: string; label: string; state: string; detail: string; fix: string }[]; ok: boolean; model: string } | null;
   signinNeeded: string;
   connectors: Connector[];
+  installedModels: { ok: boolean; message: string; models: InstalledModel[] } | null;
+  deleteResult: { model: string; ok: boolean; message: string; n: number } | null;
   pushProposal: import("./PushReview").PushProposal | null;
   connectorResult: { id: string; ok: boolean; message: string; n: number } | null;  // provider whose sign-in expired ("" = fine)
   voiceTranscript: { id: number; ok: boolean; text: string; message: string } | null;
@@ -221,6 +224,8 @@ export const initialState: ChatState = {
   setupResult: null,
   signinNeeded: "",
   connectors: [],
+  installedModels: null,
+  deleteResult: null,
   pushProposal: null,
   connectorResult: null,
   sessionCheck: null,
@@ -657,6 +662,13 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
     }
     case "session_check":
       return { ...state, sessionCheck: { steps: Array.isArray(ev.steps) ? ev.steps : [], ok: !!ev.ok, model: String(ev.model ?? "") } };
+    case "installed_models":
+      return { ...state, installedModels: {
+        ok: !!ev.ok, message: String(ev.message ?? ""),
+        models: (Array.isArray(ev.models) ? ev.models : []).map((m: any) => ({ name: String(m.name ?? ""), sizeGb: Number(m.size_gb ?? 0), uses: Array.isArray(m.uses) ? m.uses.map(String) : [], managed: !!m.managed, blocked: m.blocked ? String(m.blocked) : null })),
+      } };
+    case "delete_result":
+      return { ...state, deleteResult: { model: String(ev.model ?? ""), ok: !!ev.ok, message: String(ev.message ?? ""), n: (state.deleteResult?.n ?? 0) + 1 } };
     case "connectors":
       return { ...state, connectors: Array.isArray(ev.items) ? ev.items : [] };
     case "push_proposal":

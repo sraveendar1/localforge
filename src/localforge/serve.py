@@ -1194,6 +1194,10 @@ class StdioServer:
             ).start()
         elif message_type == "transcribe_audio":
             threading.Thread(target=self._transcribe_audio, args=(message.get("id"), str(message.get("data", "")), str(message.get("mime", ""))), daemon=True).start()
+        elif message_type == "installed_models_request":
+            threading.Thread(target=self._emit_installed_models, daemon=True).start()
+        elif message_type == "delete_model":
+            threading.Thread(target=self._delete_model, args=(str(message.get("model", "")).strip(),), daemon=True).start()
         elif message_type == "connectors_request":
             threading.Thread(target=self._emit_connectors, daemon=True).start()
         elif message_type == "connector_connect":
@@ -1944,6 +1948,86 @@ class StdioServer:
         self._emit_setup_status()
         self._emit_advanced_model()
         self.emit("research_adopted", model=name, ok=True, message=message)
+
+    def _installed_models_info(self) -> dict:
+        """Every model on disk with its size and what it is used for, and whether it may be removed
+        (and why not): the LLM Upgrades dialog's Installed models list."""
+        from localforge import catalog, upgrades
+
+        ollama = OllamaBackend()
+        if not ollama.is_running():
+            return {"ok": False, "message": "Ollama isn't running. Open the Ollama app, then check again.", "models": []}
+        try:
+            on_disk = {m["name"]: int(m.get("size") or 0) for m in ollama.list_installed()}
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "message": f"Couldn't ask Ollama what is installed ({exc}).", "models": []}
+        recs = catalog.recommendations(detect_hardware(), installed=set(on_disk))
+        managed = upgrades.managed()
+        keep = upgrades.local_orchestrator()  # the local planner and a pinned Decision model
+        decision = (os.environ.get(config.DECISION_MODEL_ENV_VAR) or "").strip()
+        rows = []
+        for name, size in sorted(on_disk.items(), key=lambda kv: -kv[1]):
+            uses, pinned = [], []
+            for modality in delegate_target.MODALITIES:
+                target = delegate_target.get(modality)
+                if target.kind == "ollama" and target.model == name:
+                    uses.append(modality)
+                    pinned.append(modality)
+                elif target.kind == "auto" and recs.get(modality) is not None and recs[modality].name == name:
+                    uses.append(f"{modality} (automatic)")
+            blocked = None
+            if name in keep and name != decision:
+                uses.insert(0, "planner")
+                blocked = "It's your local planner. Choose a different planner model first."
+            elif name == decision:
+                uses.append("decision")
+                blocked = "It's your Decision model. Change the Decision row first."
+            elif pinned:
+                blocked = f"You chose it for {', '.join(pinned)}. Change that first (Models → Change)."
+            rows.append({"name": name, "size_gb": round(size / 1e9, 1), "uses": uses, "managed": name in managed, "blocked": blocked})
+        return {"ok": True, "message": "", "models": rows}
+
+    def _emit_installed_models(self) -> None:
+        try:
+            info = self._installed_models_info()
+        except Exception as exc:  # noqa: BLE001 - a panel refresh must never fail the backend
+            info = {"ok": False, "message": str(exc)[:200], "models": []}
+        self.emit("installed_models", **info)
+
+    def _delete_model(self, name: str) -> None:
+        """Remove a downloaded model to free disk space, when asked to by name. Refused while a task is
+        running (it may be using the model) and for a model the planner, the Decision row or a role
+        you chose depends on -- those are changed first. A model the automatic choice uses can go: the
+        role then uses another installed model (or asks to download one next time)."""
+        from localforge import upgrades
+
+        def done(ok: bool, message: str) -> None:
+            self.emit("delete_result", model=name, ok=ok, message=message)
+            self.emit("system_text", text=("✓ " if ok else "") + message)
+            self._emit_installed_models()
+            if ok:
+                self._emit_setup_status()
+                self._emit_advanced_model()
+                self._upgrade_check()
+
+        if not name:
+            return done(False, "No model was named.")
+        if self.busy:
+            return done(False, f"{name} wasn't removed: a task is running and may be using it. Try again when it finishes.")
+        info = self._installed_models_info()
+        row = next((r for r in info.get("models", []) if r["name"] == name), None)
+        if row is None:
+            return done(False, info.get("message") or f"{name} isn't installed.")
+        if row["blocked"]:
+            return done(False, f"{name} wasn't removed. {row['blocked']}")
+        try:
+            OllamaBackend().delete(name)
+        except Exception as exc:  # noqa: BLE001
+            return done(False, f"Couldn't remove {name}: {exc}")
+        upgrades.unmark(name)
+        auto = [u.replace(" (automatic)", "") for u in row["uses"] if u.endswith("(automatic)")]
+        after = f" {', '.join(auto).capitalize()} will use another installed model from the next task." if auto else ""
+        done(True, f"Removed {name}, freeing ~{row['size_gb']:g} GB.{after}")
 
     def _remove_replaced(self, old: str, modality: str, allowed: bool) -> str:
         """Delete the model that was replaced, unless it is still needed. Returns what happened."""

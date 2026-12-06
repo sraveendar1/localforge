@@ -116,3 +116,72 @@ def test_slash_upgrade_answers_in_the_chat_and_now_applies(tmp_path, fake):
     texts = " ".join(e["text"] for e in _events(out, "system_text"))
     assert "Checking whether a better" in texts and "Upgrading local models" in texts
     assert fake["deleted"] == ["qwen2.5-coder:7b"]
+
+
+# --- removing a model by hand (LLM Upgrades → Installed models) --------------------------------
+
+def _rows(out):
+    return {r["name"]: r for r in _events(out, "installed_models")[-1]["models"]}
+
+
+def test_installed_models_lists_size_and_what_uses_each(tmp_path, fake):
+    fake["installed"]["llama3.2:3b"] = 2.0
+    server, out = _server(tmp_path)
+    server._emit_installed_models()
+    rows = _rows(out)
+    assert rows["qwen2.5-coder:7b"]["size_gb"] == 4.7 and any(u.startswith("coding") for u in rows["qwen2.5-coder:7b"]["uses"])
+    assert rows["llama3.2:3b"]["blocked"] is None
+
+
+def test_an_unused_model_is_removed_and_its_space_reported(tmp_path, fake):
+    fake["installed"]["llama3.2:3b"] = 2.0
+    upgrades.mark_managed("llama3.2:3b")
+    server, out = _server(tmp_path)
+    server._delete_model("llama3.2:3b")
+    result = _events(out, "delete_result")[-1]
+    assert result["ok"] and "2 GB" in result["message"] and fake["deleted"] == ["llama3.2:3b"]
+    assert "llama3.2:3b" not in upgrades.managed()
+    assert "llama3.2:3b" not in _rows(out)
+
+
+def test_a_model_the_automatic_choice_uses_can_go_and_says_what_happens(tmp_path, fake):
+    server, out = _server(tmp_path)
+    server._delete_model("qwen2.5-coder:7b")
+    result = _events(out, "delete_result")[-1]
+    assert result["ok"] and "another installed model" in result["message"]
+
+
+def test_a_model_chosen_for_a_role_is_kept_until_the_role_changes(tmp_path, fake, monkeypatch):
+    from localforge import delegate_target
+    monkeypatch.setenv(delegate_target.TARGET_ENV_VARS["docs"], "ollama:qwen2.5-coder:7b")
+    server, out = _server(tmp_path)
+    server._delete_model("qwen2.5-coder:7b")
+    result = _events(out, "delete_result")[-1]
+    assert not result["ok"] and "docs" in result["message"] and not fake["deleted"]
+
+
+def test_the_local_planner_and_decision_model_are_kept(tmp_path, fake, monkeypatch):
+    from localforge import config
+    fake["installed"]["gemma3:12b"] = 8.1
+    fake["installed"]["atla/selene-mini"] = 4.9
+    monkeypatch.setenv(config.FRONTIER_MODEL_ENV_VAR, "ollama/gemma3:12b")
+    monkeypatch.setenv(config.DECISION_MODEL_ENV_VAR, "atla/selene-mini")
+    server, out = _server(tmp_path)
+    server._delete_model("gemma3:12b")
+    assert "planner" in _events(out, "delete_result")[-1]["message"]
+    server._delete_model("atla/selene-mini")
+    assert "Decision" in _events(out, "delete_result")[-1]["message"]
+    assert not fake["deleted"]
+
+
+def test_nothing_is_removed_while_a_task_runs(tmp_path, fake, monkeypatch):
+    server, out = _server(tmp_path)
+    monkeypatch.setattr(StdioServer, "busy", property(lambda self: True))
+    server._delete_model("qwen2.5-coder:7b")
+    assert "task is running" in _events(out, "delete_result")[-1]["message"] and not fake["deleted"]
+
+
+def test_removing_a_model_that_isnt_there_says_so(tmp_path, fake):
+    server, out = _server(tmp_path)
+    server._delete_model("nope:1b")
+    assert "isn't installed" in _events(out, "delete_result")[-1]["message"]

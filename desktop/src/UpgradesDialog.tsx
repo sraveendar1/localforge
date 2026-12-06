@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { UpgradeCard } from "./ModelsPanel";
-import type { PullState, UpgradeState } from "./state";
+import { InstalledModels } from "./InstalledModels";
+import type { InstalledModel, PullState, UpgradeState } from "./state";
 
 type Action = "check" | "apply" | "research" | "adopt";
 
@@ -11,8 +12,11 @@ export function upgradeAvailable(u?: UpgradeState): boolean {
 }
 
 // LLM upgrades, opened from File → LLM Upgrades…: the catalog check and live research for newer models.
-export function UpgradesDialog({ upgrade, pulls, connected, onUpgrade, onClose }: {
+export function UpgradesDialog({ upgrade, pulls, connected, onUpgrade, onClose, installed, deleteResult, taskRunning, onRefreshInstalled, onRemove }: {
   upgrade?: UpgradeState; pulls?: { [model: string]: PullState }; connected: boolean;
+  installed: { ok: boolean; message: string; models: InstalledModel[] } | null;
+  deleteResult: { model: string; ok: boolean; message: string; n: number } | null;
+  taskRunning: boolean; onRefreshInstalled: () => void; onRemove: (name: string) => void;
   onUpgrade: (action: Action, extra?: { [key: string]: unknown }) => void; onClose: () => void;
 }) {
   const [busy, setBusy] = useState<"" | "check" | "apply">("");
@@ -30,7 +34,7 @@ export function UpgradesDialog({ upgrade, pulls, connected, onUpgrade, onClose }
           <h2 className="text-base font-semibold uppercase tracking-widest text-mx-bright">LLM upgrades</h2>
           <button type="button" className="ml-auto text-mx-muted hover:text-mx-bright" onClick={onClose} aria-label="Close">✕</button>
         </div>
-        <p className="mb-3 mt-1 text-mx-mid">Is there a better open-weight model for this machine? Check the catalog, or research newer models online.</p>
+        <p className="mb-3 mt-1 text-mx-mid">Is there a better open-weight model for this machine? Check the catalog, research newer models online, or remove models you don't need.</p>
         <UpgradeCard
           upgrade={upgrade} pulls={pulls} busy={busy} connected={connected}
           onCheck={() => { setBusy("check"); onUpgrade("check"); }}
@@ -38,6 +42,7 @@ export function UpgradesDialog({ upgrade, pulls, connected, onUpgrade, onClose }
           onResearch={() => onUpgrade("research")}
           onAdopt={(s, deleteOld) => onUpgrade("adopt", { model: s.name, modality: s.modality, replace: s.replaces, delete_old: deleteOld })}
         />
+        <InstalledModels info={installed} result={deleteResult} busy={taskRunning} onRefresh={onRefreshInstalled} onRemove={onRemove} />
       </div>
     </div>
   );
