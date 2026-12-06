@@ -1466,7 +1466,7 @@ class _LiveActivity:
         to ask on, the change is refused and the orchestrator is told so.
         """
         self._stop_spinner()
-        if _session.auto_approve or kind in _session.always_allow:
+        if kind != "push" and (_session.auto_approve or kind in _session.always_allow):
             self._print_change(kind, title, detail)
             self._note_change(kind, True)
             return True
@@ -1697,7 +1697,7 @@ class _BackgroundActivity(_LiveActivity):
             self.runner.state.waiting_for = ""
 
     def approve(self, kind: str, title: str, detail: str) -> bool:
-        if _session.auto_approve or kind in _session.always_allow:
+        if kind != "push" and (_session.auto_approve or kind in _session.always_allow):
             self._print_change(kind, title, detail)
             self._note_change(kind, True)
             return True

@@ -37,6 +37,8 @@ MAX_MATCHES = 100
 MAX_FILES_SCANNED = 20_000  # a search started in a huge folder (e.g. home) must still end
 MAX_OUTPUT_CHARS = 12_000
 MAX_DIFF_LINES = 80
+# A shell command that pushes commits somewhere: asked about every time, even with auto-approve on.
+PUSH_COMMAND = re.compile(r"\bgit\b[^|;&\n]*\bpush\b")
 COMMAND_TIMEOUT = 300
 
 
@@ -327,11 +329,26 @@ class Workspace:
             target.unlink()
         return f"Deleted {rel}."
 
+    def _push_title(self, command: str) -> str:
+        """A `git push` is always asked about (its own approval kind, never auto-approved), and says
+        loudly when it would reach main/master."""
+        try:
+            branch = subprocess.run(["git", "symbolic-ref", "--short", "-q", "HEAD"], cwd=self.root,
+                                    capture_output=True, text=True, timeout=10).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            branch = ""
+        named = re.findall(r"\b(main|master)\b", command)
+        target = named[0] if named else (branch if branch in ("main", "master") else "")
+        if target:
+            return f"⚠ Push to {target} on the remote: this changes the main branch directly"
+        return f"Push to the remote{f' (branch {branch})' if branch else ''}"
+
     def run_command(self, command: str, timeout: int = COMMAND_TIMEOUT) -> str:
         command = (command or "").strip()
         if not command:
             raise WorkspaceError("a command is required")
-        if not self.approver("command", "Run command", command):
+        kind, title = ("push", self._push_title(command)) if PUSH_COMMAND.search(command) else ("command", "Run command")
+        if not self.approver(kind, title, command):
             return f"The user declined to run: {command}"
         timeout = max(1, min(int(timeout or COMMAND_TIMEOUT), 1800))
         # subprocess.run(shell=True, timeout=...) only kills the shell itself

@@ -151,7 +151,7 @@ export function ModelsPanel({
 // "Is there a better open-weight model for this machine?" Compares what is installed with the catalog's
 // balanced pick for this hardware (it doesn't search the internet), shows what would be downloaded and
 // removed, and does it on a click. Only models LocalForge itself installed are ever removed.
-function UpgradeCard({
+export function UpgradeCard({
   upgrade, pulls, busy, connected, onCheck, onApply, onResearch, onAdopt,
 }: {
   upgrade?: UpgradeState;

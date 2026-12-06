@@ -78,14 +78,14 @@ export function ApprovalPanel({ approvals, onDecide }: { approvals: Approval[]; 
     <div className="m-3 rounded-sm border border-mx-amber bg-mx-panel2 p-3" role="alertdialog" aria-label="Needs your approval" data-testid="approval">
       <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-mx-amber">● Needs your approval</div>
       <div className="flex items-center">
-        <span className="font-semibold text-mx-amber">{a.title}</span>
+        <span className={"font-semibold " + (a.kind === "push" && a.title.startsWith("⚠") ? "text-mx-red" : "text-mx-amber")}>{a.title}</span>
         <span className="ml-2 rounded-sm border border-mx-amber bg-mx-bg px-1.5 py-0.5 text-xs text-mx-amber">{a.kind}</span>
         {approvals.length > 1 && <span className="text-xs text-mx-muted ml-auto">+{approvals.length - 1} more pending</span>}
       </div>
       {a.detail && <div className="mt-2"><DiffView text={a.detail} /></div>}
       <div className="mt-3 flex gap-2">
         <button onClick={() => onDecide(a.id, "approve")} className="rounded-sm border border-mx-mid bg-transparent px-3 py-1 text-sm text-mx-green hover:border-mx-bright hover:text-mx-bright">Approve</button>
-        {a.kind !== "delete" && <button onClick={() => onDecide(a.id, "always")} className="rounded-sm border border-mx-dim bg-transparent px-3 py-1 text-sm text-mx-mid hover:border-mx-mid hover:text-mx-bright">Always allow</button>}
+        {a.kind !== "delete" && a.kind !== "push" && <button onClick={() => onDecide(a.id, "always")} className="rounded-sm border border-mx-dim bg-transparent px-3 py-1 text-sm text-mx-mid hover:border-mx-mid hover:text-mx-bright">Always allow</button>}
         <button onClick={() => onDecide(a.id, "decline")} className="rounded-sm border border-mx-red bg-transparent px-3 py-1 text-sm text-mx-red hover:border-mx-bright hover:text-mx-bright">Decline</button>
       </div>
     </div>

@@ -576,6 +576,12 @@ def _system_stats() -> dict:
     return {"hardware": hardware, "cpu_percent": cpu_percent, "ram_used_gb": ram_used_gb, "ram_total_gb": ram_total_gb}
 
 # Terminal-only commands: say where each one lives in the app instead of "Unknown command".
+def _connectors():
+    from localforge import connectors
+
+    return connectors
+
+
 _TERMINAL_ONLY = {
     "/goals": "The project goal is taken from the first thing you ask for and shown under Overall goal; AGENTS.md keeps a progress log. (`/goals` drafting is a terminal command.)",
     "/init": "The project goal is taken from the first thing you ask for and shown under Overall goal; AGENTS.md keeps a progress log.",
@@ -685,6 +691,9 @@ class StdioServer:
         if self.trusted:
             self._adopt_project_models()
         self._write_lock = threading.Lock()
+        self._upload_lock = threading.Lock()  # one commit/push at a time
+        self._pending_push: dict | None = None  # the push the user is being asked to confirm
+        self._push_seq = 0
         # Another window's local model call is running: say so instead of looking frozen.
         locks.set_wait_reporter(lambda waiting, owner: self.emit("model_waiting", waiting=waiting, folder=owner.get("folder")))
         self._cancel = threading.Event()
@@ -721,7 +730,8 @@ class StdioServer:
     def approve(self, kind, title, detail) -> bool:
         if self._cancel.is_set():
             return False
-        if kind != "delete" and (self.auto_approve or kind in self.always_allow):
+        # deletes and pushes are always asked about, whatever auto-approve or "always allow" says
+        if kind not in ("delete", "push") and (self.auto_approve or kind in self.always_allow):
             self.emit("approval_auto", kind=kind, title=title, detail=detail)
             return True
         request_id = uuid.uuid4().hex
@@ -879,6 +889,23 @@ class StdioServer:
         self._goal_thread.start()
 
     def _after_task(self, workspace, task: str, summary: dict | None, answer: str, plan_pending: bool) -> None:
+        try:
+            self._after_task_inner(workspace, task, summary, answer, plan_pending)
+        finally:
+            self._maybe_auto_upload(task, summary, plan_pending)
+
+    def _maybe_auto_upload(self, task: str, summary: dict | None, plan_pending: bool) -> None:
+        """With "offer to upload after each task" on for this project, a finished task that changed files
+        brings up the push review (message: the request). Nothing is pushed until the user confirms."""
+        from localforge import connectors
+        try:
+            if plan_pending or not (summary or {}).get("files") or not connectors.auto_upload(self.root):
+                return
+        except Exception:
+            return
+        self._connector_upload(task, True)
+
+    def _after_task_inner(self, workspace, task: str, summary: dict | None, answer: str, plan_pending: bool) -> None:
         """Keep what the panels show true after a finished task: open items it completed move to
         Completed items, and the goal follows the project when its direction changed (both by the
         local keeper, best-effort, never a paid model). Then the AGENTS.md progress line."""
@@ -1078,8 +1105,13 @@ class StdioServer:
                     self.handle_stream_command(arg)
                 elif cmd == "/plan":
                     self.handle_plan_command(arg)
+                elif cmd in ("/push", "/commit"):
+                    self.handle_push_command(arg)
                 else:
                     self.emit("error", message=_unknown_command_message(cmd))
+            elif image is None and _connectors().wants_upload(text):
+                # "commit and push" goes straight to the GitHub connector: no paid model involved.
+                self.handle_push_command(_connectors().message_from(text))
             elif self.busy:
                 self._handle_midrun_message(text, image)
             else:
@@ -1160,6 +1192,30 @@ class StdioServer:
             ).start()
         elif message_type == "transcribe_audio":
             threading.Thread(target=self._transcribe_audio, args=(message.get("id"), str(message.get("data", "")), str(message.get("mime", ""))), daemon=True).start()
+        elif message_type == "connectors_request":
+            threading.Thread(target=self._emit_connectors, daemon=True).start()
+        elif message_type == "connector_connect":
+            threading.Thread(target=self._connector_connect, args=(str(message.get("id", "")), str(message.get("token", ""))), daemon=True).start()
+        elif message_type == "connector_disconnect":
+            from localforge import connectors
+            if message.get("id") == "github":
+                connectors.disconnect_github()
+                self.emit("connector_result", id="github", ok=True, message="Disconnected from GitHub. The token was removed from LocalForge (revoke it on GitHub too if you no longer need it).")
+            threading.Thread(target=self._emit_connectors, daemon=True).start()
+        elif message_type == "connector_set":
+            from localforge import connectors
+            cid = str(message.get("id", ""))
+            if cid in {c["id"] for c in connectors.CATALOG}:
+                connectors.set_project(self.root, cid, enabled=message.get("enabled"), auto_upload=message.get("auto_upload"))
+            threading.Thread(target=self._emit_connectors, daemon=True).start()
+        elif message_type == "push_confirm":
+            threading.Thread(target=self._push_confirm, args=(message.get("id"), str(message.get("message", "")), bool(message.get("confirm_main"))), daemon=True).start()
+        elif message_type == "push_cancel":
+            if self._pending_push and self._pending_push["id"] == message.get("id"):
+                self._pending_push = None
+                self.emit("system_text", text="Push cancelled. Nothing was committed or sent.")
+        elif message_type == "connector_upload":
+            threading.Thread(target=self._connector_upload, args=(str(message.get("message", "")), False), daemon=True).start()
         elif message_type == "session_check_request":
             def _session():
                 steps = _session_check(self.frontier_model, self.cli_provider)
@@ -1514,6 +1570,61 @@ class StdioServer:
         model = (models or config.FRONTIER_MODEL_CHOICES.get(provider) or [""])[0]
         self._make_default_orchestrator(model, {config.AUTH_METHOD_ENV_VAR: config.AUTH_API_KEY, config.FRONTIER_PROVIDER_ENV_VAR: provider})
         self._setup_result(True, f"Saved your {label} key and chose {model} to plan and review your work.{note} You can change it any time in Models.")
+
+    def _emit_connectors(self) -> None:
+        from localforge import connectors
+        try:
+            self.emit("connectors", items=connectors.summary(self.root))
+        except Exception as exc:  # a panel refresh must never take the backend down
+            self.emit("connectors", items=[], error=str(exc)[:200])
+
+    def _connector_connect(self, connector: str, token: str) -> None:
+        from localforge import connectors
+        if connector != "github":
+            ok, message = False, f"Unknown connector {connector!r}."
+        else:
+            ok, message = connectors.connect_github(token)
+        self.emit("connector_result", id=connector, ok=ok, message=message)
+        self._emit_connectors()
+
+    def _connector_upload(self, message: str, automatic: bool) -> None:
+        """Every push starts here, and only *proposes* it: the user sees exactly what would be pushed
+        where and confirms (`push_confirm`) before anything is committed or sent."""
+        from localforge import connectors
+        if not connectors.enabled(self.root, "github"):
+            return self._push_said(False, "GitHub isn't switched on for this project. Turn it on in Connectors.")
+        if self.busy and not automatic:
+            return self._push_said(False, "A task is still changing files. Ask again when it has finished.")
+        info = connectors.preview(self.root, message)
+        if not info["ok"]:
+            return self._push_said(False, info["problem"])
+        if info["nothing"]:
+            return self._push_said(True, "Nothing to upload: no changes, and GitHub already has every commit.")
+        self._push_seq += 1
+        self._pending_push = {"id": self._push_seq, "fingerprint": info.pop("fingerprint"), "branch": info["branch"], "protected": info["protected"]}
+        self.emit("push_proposal", id=self._push_seq, automatic=automatic, **info)
+
+    def _push_said(self, ok: bool, text: str, **extra) -> None:
+        self.emit("connector_result", id="github", ok=ok, message=text, **extra)
+        self.emit("system_text", text=("✓ " if ok else "GitHub: ") + text)
+        self._emit_connectors()
+
+    def _push_confirm(self, push_id: object, message: str, confirm_main: bool) -> None:
+        from localforge import connectors
+        pending = self._pending_push
+        if not pending or pending["id"] != push_id:
+            return self._push_said(False, "That push request is out of date. Ask again to see what would be pushed now.")
+        if pending["protected"] and not confirm_main:
+            return self._push_said(False, f"Not pushed: confirm that you mean to push to `{pending['branch']}` first.")
+        if self.busy:
+            return self._push_said(False, "A task started changing files after you asked. Nothing was pushed; ask again when it finishes.")
+        with self._upload_lock:
+            if connectors.fingerprint(self.root) != pending["fingerprint"] or (connectors.git_status(self.root).get("branch") != pending["branch"]):
+                self._pending_push = None
+                return self._push_said(False, "The project changed since you reviewed it (files or branch). Nothing was pushed; ask again to review the new state.")
+            self._pending_push = None
+            ok, text = connectors.upload(self.root, message, allow_protected=pending["protected"] and confirm_main)
+        self._push_said(ok, text)
 
     def _relogin(self, provider: str) -> None:
         """Sign in again with the provider's own CLI: it opens the browser, and we wait for it to finish,
@@ -2008,6 +2119,16 @@ class StdioServer:
             self._worker = threading.Thread(target=self._run_turn, args=(arg.strip(),), daemon=True)
             self._worker.start()
 
+    def handle_push_command(self, arg: str = "") -> None:
+        """`/push [message]`, or "commit and push" typed in the chat: commit and push with the GitHub
+        connector. Says how to set it up when it isn't."""
+        conn = _connectors()
+        if not conn.github_token():
+            return self.emit("system_text", text="To commit and push from here, connect GitHub first: click **Connectors** in the top bar, paste a GitHub token, and tick “Use in this project”.")
+        if not conn.enabled(self.root, "github"):
+            return self.emit("system_text", text="GitHub is connected but not switched on for this project. Click **Connectors** in the top bar and tick “Use in this project”, then ask again.")
+        threading.Thread(target=self._connector_upload, args=(arg.strip(), False), daemon=True).start()
+
     def handle_help_command(self, arg: str = "") -> None:
         commands = [
             {"name": "/memory", "description": "Show or clear this folder's memory"},
@@ -2023,6 +2144,7 @@ class StdioServer:
             {"name": "/scan", "description": "Show detected hardware"},
             {"name": "/model <id>", "description": "Show or switch the orchestrator model"},
             {"name": "/advanced-model <type> <model|auto>", "description": "Show or set the model for coding, docs, general or image"},
+            {"name": "/push [message]", "description": "Commit every change and push the current branch to GitHub (needs the GitHub connector on for this project); typing “commit and push” does the same"},
             {"name": "/upgrade [now|research]", "description": "Check for better open-weight models that fit this machine; `/upgrade now` replaces them, `/upgrade research` searches the web for newer ones"},
             {"name": "/budget <provider> <$|off>", "description": "Show or set a monthly limit for paid image generation"},
             {"name": "/auto on|off", "description": "Approve file changes and commands without asking"},

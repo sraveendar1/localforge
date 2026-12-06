@@ -11,7 +11,6 @@ import { RightPanel } from "./RightPanel";
 import { defaultRightOpen, loadPanelOpen, loadPanelWidth, savePanelOpen, savePanelWidth } from "./panelPrefs";
 import type { PanelLayout } from "./PanelResize";
 import { ApprovalPanel, MessageView, TodoList } from "./components";
-import { UsagePanel } from "./UsagePanel";
 import { Logo } from "./Logo";
 import { StatusBar } from "./StatusBar";
 import { ForgingIndicator } from "./ForgingIndicator";
@@ -28,6 +27,9 @@ import { addRecentFolder, loadRecentFolders } from "./recentFolders";
 import type { ChatState } from "./state";
 import { SignInBanner } from "./SignInBanner";
 import { SessionHelp } from "./SessionHelp";
+import { ActiveConnectors, ConnectorsDialog } from "./Connectors";
+import { UpgradesDialog, upgradeAvailable } from "./UpgradesDialog";
+import { PushReview } from "./PushReview";
 import "./App.css";
 
 function App() {
@@ -103,6 +105,11 @@ function App() {
   // the app felt slow regardless of the machine it ran on.
   const [signingIn, setSigningIn] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [connectorsOpen, setConnectorsOpen] = useState(false);
+  const [upgradesOpen, setUpgradesOpen] = useState(false);
+  useEffect(() => { if (chat.pushProposal) setConnectorsOpen(false); }, [chat.pushProposal]);  // the review takes over
+  const gitStatus = chat.connectors.find(c => c.id === "github")?.status;
+  const gitBranch = gitStatus?.is_repo && gitStatus.branch && gitStatus.branch !== "HEAD" ? gitStatus.branch : "";
   const [checking, setChecking] = useState(false);
   const send = useCallback(
     (obj: object) => invoke("send_message", { message: JSON.stringify(obj) }).catch(err => setChat(s => addError(s, String(err)))),
@@ -232,6 +239,8 @@ function App() {
   useEffect(() => { setChecking(false); }, [chat.sessionCheck]);
   const signIn = () => { setSigningIn(true); send({ type: "relogin", provider: chat.signinNeeded }); };
   useEffect(() => { setSigningIn(false); if (helpOpen && chat.setupResult?.ok) runCheck(); /* eslint-disable-next-line */ }, [chat.setupResult?.n]);
+  const onUpgrade = (action: "check" | "apply" | "research" | "adopt", extra?: { [key: string]: unknown }) =>
+    send(action === "check" ? { type: "upgrade_check" } : action === "apply" ? { type: "upgrade_apply" } : action === "research" ? { type: "research_models" } : { type: "research_adopt", ...extra });
   const toggleLeft = () => { const next = !leftNavOpen; setLeftNavOpen(next); savePanelOpen("left", next); };
   const toggleRight = () => { const next = !rightOpen; setRightOpen(next); savePanelOpen("right", next); };
   const sideLayout = (name: "left" | "right"): PanelLayout => ({
@@ -287,6 +296,7 @@ function App() {
       send({ type: "get_state" });
       send({ type: "memory_list" });  // still needed: feeds GoalPanel's goal/narrative
       send({ type: "queue_list" });  // Request the queue list on connect
+      send({ type: "connectors_request" });  // this project's connectors, for the right panel
       send({ type: "system_stats" });  // don't wait for the first 5s interval tick
       send({ type: "usage_request" });  // historical usage (previous session, all-time)
       send({ type: "configured_models_request" });  // best-fit local model per modality
@@ -296,6 +306,9 @@ function App() {
       send({ type: "advanced_model_request" });  // per-modality delegate target (auto, or a pinned override)
     }
   }, [chat.connected, chat.trustRequired, send]);
+
+  // A finished task may have switched or committed to a branch: refresh the branch and the Connectors panel.
+  useEffect(() => { if (chat.connected && !chat.trustRequired && !chat.running) send({ type: "connectors_request" }); }, [chat.running, chat.connected, chat.trustRequired, send]);
 
   useEffect(() => {
     if (chat.connected) {
@@ -311,7 +324,9 @@ function App() {
       <header className="flex items-center gap-3 border-b border-mx-dim px-4 py-2">
         <span className="flex items-center gap-2" data-testid="brand"><Logo /><span className="font-semibold glow">localforge</span></span>
         <span className={"h-2 w-2 rounded-full " + (chat.connected ? "bg-mx-bright" : "bg-mx-dim")} title={chat.connected ? "Connected" : "Not connected"} />
-        <span className="min-w-0 flex-1 truncate text-sm text-mx-muted" title={folder ?? ""}>{folder ?? "No folder"}</span>
+        <span className="min-w-0 truncate text-sm text-mx-muted" title={folder ?? ""}>{folder ?? "No folder"}</span>
+        {gitBranch && <span className="shrink-0 rounded-sm border border-mx-dim px-1.5 text-xs text-mx-green" data-testid="git-branch" title="Current git branch">⎇ {gitBranch}</span>}
+        <span className="flex-1" />
         <button
           type="button"
           disabled={!chat.connected}
@@ -325,6 +340,12 @@ function App() {
           {needsSetup ? "Set up models…" : chat.model || "model"}
         </button>
         <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={chat.autoApprove} disabled={!chat.connected} onChange={e => send({ type: "set_auto", enabled: e.target.checked })} />Auto-approve</label>
+        <button className="rounded-sm border border-mx-dim bg-mx-panel2 px-3 py-1 text-sm text-mx-green hover:border-mx-mid hover:text-mx-bright disabled:opacity-50" data-testid="connectors-button" disabled={!chat.connected || !!chat.trustRequired} title="Connect GitHub and other services to this project" onClick={() => setConnectorsOpen(true)}>
+          Connectors
+        </button>
+        <button className="rounded-sm border border-mx-dim bg-mx-panel2 px-3 py-1 text-sm text-mx-green hover:border-mx-mid hover:text-mx-bright disabled:opacity-50" data-testid="upgrades-button" disabled={!chat.connected || !!chat.trustRequired} title={upgradeAvailable(chat.upgrade) ? "A better local model is available" : "Check for newer local models"} onClick={() => setUpgradesOpen(true)}>
+          Model upgrades{upgradeAvailable(chat.upgrade) && <span className="ml-1 text-mx-amber" aria-label="available">•</span>}
+        </button>
         <button className="rounded-sm border border-mx-dim bg-mx-panel2 px-3 py-1 text-sm text-mx-green hover:border-mx-mid hover:text-mx-bright" onClick={openFolder}>Open folder…</button>
         <button className="rounded-sm border border-mx-dim bg-mx-panel2 px-3 py-1 text-sm text-mx-green hover:border-mx-mid hover:text-mx-bright" title="Open another project in its own window" data-testid="new-window" onClick={() => invoke("new_window").catch(err => setNotice(String(err)))}>New window</button>
       </header>
@@ -371,7 +392,6 @@ function App() {
           onDecision={(action, model) => send(action === "set" ? { type: "set_decision_model", model } : { type: "pull_model", model, ctx: "decision", use_as: { decision: true } })}
           banner={<SignInBanner compact provider={chat.signinNeeded} busy={signingIn} message={chat.setupResult && !chat.setupResult.ok ? chat.setupResult.message : undefined} onSignIn={signIn} onHelp={openHelp} />}
           pulls={chat.pulls}
-          onUpgrade={(action, extra) => send(action === "check" ? { type: "upgrade_check" } : action === "apply" ? { type: "upgrade_apply" } : action === "research" ? { type: "research_models" } : { type: "research_adopt", ...extra })}
         />}
         <main className={"min-w-0 flex-1 flex-col " + (expanded ? "hidden" : "flex")}>
           <div className="flex-1 overflow-y-auto px-4 py-3">
@@ -543,10 +563,19 @@ function App() {
               orchestrator={chat.model}
             />
           </Curtain>
-          <Curtain title="Usage and cost"><UsagePanel usage={chat.usage} configuredPaid={configuredPaid} usageHistory={chat.usageHistory} /></Curtain>
+          <Curtain title="Connectors"><ActiveConnectors items={chat.connectors} busy={chat.running} onManage={() => setConnectorsOpen(true)} onUpload={() => send({ type: "connector_upload", id: "github", message: "" })} /></Curtain>
           <Curtain title="System"><SystemPanel stats={chat.systemStats} /></Curtain>
         </RightPanel>}
       </div>
+      {chat.pushProposal && (
+        <PushReview
+          proposal={chat.pushProposal}
+          onConfirm={(message, confirmMain) => { send({ type: "push_confirm", id: chat.pushProposal!.id, message, confirm_main: confirmMain }); setChat(s => ({ ...s, pushProposal: null })); }}
+          onCancel={() => { send({ type: "push_cancel", id: chat.pushProposal!.id }); setChat(s => ({ ...s, pushProposal: null })); }}
+        />
+      )}
+      {upgradesOpen && <UpgradesDialog upgrade={chat.upgrade} pulls={chat.pulls} connected={chat.connected} onUpgrade={onUpgrade} onClose={() => setUpgradesOpen(false)} />}
+      {connectorsOpen && <ConnectorsDialog items={chat.connectors} result={chat.connectorResult} send={send} running={chat.running} onClose={() => setConnectorsOpen(false)} />}
       {helpOpen && (
         <SessionHelp
           check={chat.sessionCheck} checking={checking} signingIn={signingIn} provider={chat.signinNeeded || "anthropic"}

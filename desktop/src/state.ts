@@ -108,6 +108,12 @@ export type SetupResult = { ok: boolean; message: string; n: number };
 // This month's paid image spending per provider, and the user's optional monthly limit.
 export type BudgetRow = { provider: string; spent: number; limit: number | null; images: number };
 export type OrchestratorOption = { id: string; label: string; group: string; provider: string; via: string; problem?: string | null };
+export type GitStatus = { is_repo: boolean; branch?: string; remote?: string; on_github?: boolean; changes?: number; ahead?: number | null; error?: string };
+export type Connector = {
+  id: string; name: string; description: string; connected: boolean; account: string;
+  enabled: boolean; auto_upload: boolean; token_page: string; status?: GitStatus;
+};
+
 export type ChatState = {
   messages: Message[];
   approvals: Approval[];
@@ -136,7 +142,10 @@ export type ChatState = {
   setupChecks: SetupChecks | null;
   setupResult: SetupResult | null;
   sessionCheck: { steps: { id: string; label: string; state: string; detail: string; fix: string }[]; ok: boolean; model: string } | null;
-  signinNeeded: string;  // provider whose sign-in expired ("" = fine)
+  signinNeeded: string;
+  connectors: Connector[];
+  pushProposal: import("./PushReview").PushProposal | null;
+  connectorResult: { id: string; ok: boolean; message: string; n: number } | null;  // provider whose sign-in expired ("" = fine)
   voiceTranscript: { id: number; ok: boolean; text: string; message: string } | null;
   pulls: { [model: string]: PullState };
   wizard: WizardState;
@@ -210,6 +219,9 @@ export const initialState: ChatState = {
   setupChecks: null,
   setupResult: null,
   signinNeeded: "",
+  connectors: [],
+  pushProposal: null,
+  connectorResult: null,
   sessionCheck: null,
   voiceTranscript: null,
   pulls: {},
@@ -491,7 +503,7 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
     case "session_reset":
       // usageHistory and configuredModels are project-level, not session-level
       // (they don't reset when the conversation does -- the folder is unchanged).
-      return { ...initialState, version: state.version, upgrade: state.upgrade, decision: state.decision, connected: state.connected, signinNeeded: state.signinNeeded, backendStartedAt: state.backendStartedAt, model: state.model, autoApprove: state.autoApprove, streamOutput: state.streamOutput, usageHistory: state.usageHistory, configuredModels: state.configuredModels, orchestratorOptions: state.orchestratorOptions, setup: state.setup, pulls: state.pulls, wizard: state.wizard, budgets: state.budgets, localModelTargets: state.localModelTargets, modelsSource: state.modelsSource };
+      return { ...initialState, version: state.version, upgrade: state.upgrade, decision: state.decision, connected: state.connected, signinNeeded: state.signinNeeded, connectors: state.connectors, backendStartedAt: state.backendStartedAt, model: state.model, autoApprove: state.autoApprove, streamOutput: state.streamOutput, usageHistory: state.usageHistory, configuredModels: state.configuredModels, orchestratorOptions: state.orchestratorOptions, setup: state.setup, pulls: state.pulls, wizard: state.wizard, budgets: state.budgets, localModelTargets: state.localModelTargets, modelsSource: state.modelsSource };
     case "upgrade_plan":
       return { ...state, upgrade: { ...state.upgrade, plan: { upgrades: [], remove: [], unused_own: [], download_gb: 0, freed_gb: 0, blocked: null, empty: true, ...ev, ok: !!ev.ok } } };
     case "upgrade_result":
@@ -643,6 +655,16 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
     }
     case "session_check":
       return { ...state, sessionCheck: { steps: Array.isArray(ev.steps) ? ev.steps : [], ok: !!ev.ok, model: String(ev.model ?? "") } };
+    case "connectors":
+      return { ...state, connectors: Array.isArray(ev.items) ? ev.items : [] };
+    case "push_proposal":
+      return { ...state, pushProposal: {
+        id: Number(ev.id), automatic: !!ev.automatic, branch: String(ev.branch ?? ""), remote: String(ev.remote ?? ""), protected: !!ev.protected,
+        files: Array.isArray(ev.files) ? ev.files.map(String) : [], file_count: Number(ev.file_count ?? 0),
+        unpushed: Array.isArray(ev.unpushed) ? ev.unpushed.map(String) : [], new_branch: !!ev.new_branch, message: String(ev.message ?? ""),
+      } };
+    case "connector_result":
+      return { ...state, connectorResult: { id: String(ev.id ?? ""), ok: !!ev.ok, message: String(ev.message ?? ""), n: (state.connectorResult?.n ?? 0) + 1 } };
     case "signin_needed":
       return { ...state, signinNeeded: String(ev.provider ?? "") };
     case "voice_transcript":

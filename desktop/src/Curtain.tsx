@@ -21,7 +21,7 @@ export function Curtain({ title, defaultOpen = true, openSignal = 0, children }:
         aria-expanded={open}
       >
         <span>{title}</span>
-        <span className={"text-mx-mid transition-transform " + (open ? "rotate-90" : "")}>▸</span>
+        <span aria-hidden className={"inline-block px-1 text-base leading-none text-mx-mid transition-transform " + (open ? "rotate-90" : "")}>▸</span>
       </button>
       {open && <div className="space-y-2 pt-2">{children}</div>}
     </section>
