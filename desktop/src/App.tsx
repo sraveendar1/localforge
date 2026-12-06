@@ -11,7 +11,6 @@ import { RightPanel } from "./RightPanel";
 import { defaultRightOpen, loadPanelOpen, loadPanelWidth, savePanelOpen, savePanelWidth } from "./panelPrefs";
 import type { PanelLayout } from "./PanelResize";
 import { ApprovalPanel, MessageView, TodoList } from "./components";
-import { Logo } from "./Logo";
 import { StatusBar } from "./StatusBar";
 import { ForgingIndicator } from "./ForgingIndicator";
 import { GoalPanel } from "./GoalPanel";
@@ -338,7 +337,7 @@ function App() {
   return (
     <div className="flex h-full flex-col bg-mx-bg text-mx-mid">
       <header className="flex items-center gap-2 whitespace-nowrap border-b border-mx-dim px-4 py-2 lg:gap-3">
-        <span className="flex shrink-0 items-center gap-2" data-testid="brand"><Logo /><span className="font-semibold glow">localforge</span></span>
+        <span className="shrink-0 font-semibold glow" data-testid="brand">localforge</span>
         <span className={"h-2 w-2 shrink-0 rounded-full " + (chat.connected ? "bg-mx-bright" : "bg-mx-dim")} title={chat.connected ? "Connected" : "Not connected"} />
         <span className="min-w-0 truncate text-sm text-mx-muted" title={folder ?? ""}>{folder ?? "No folder"}</span>
         {gitBranch && <span className="shrink-0 rounded-sm border border-mx-dim px-1.5 text-xs text-mx-green" data-testid="git-branch" title="Current git branch">⎇ {gitBranch}</span>}
