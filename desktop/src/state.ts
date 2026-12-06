@@ -135,6 +135,7 @@ export type ChatState = {
   setup: SetupStatus | null;
   setupChecks: SetupChecks | null;
   setupResult: SetupResult | null;
+  sessionCheck: { steps: { id: string; label: string; state: string; detail: string; fix: string }[]; ok: boolean; model: string } | null;
   signinNeeded: string;  // provider whose sign-in expired ("" = fine)
   voiceTranscript: { id: number; ok: boolean; text: string; message: string } | null;
   pulls: { [model: string]: PullState };
@@ -209,6 +210,7 @@ export const initialState: ChatState = {
   setupChecks: null,
   setupResult: null,
   signinNeeded: "",
+  sessionCheck: null,
   voiceTranscript: null,
   pulls: {},
   wizard: "unknown",
@@ -639,6 +641,8 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
       const prev = state.pulls[name];
       return { ...state, pulls: { ...state.pulls, [name]: { ctx: String(ev.ctx ?? ""), status: "", completed: prev?.completed ?? null, total: prev?.total ?? null, done: true, ok: !!ev.ok, message: String(ev.message ?? ""), blocked: !!ev.blocked } } };
     }
+    case "session_check":
+      return { ...state, sessionCheck: { steps: Array.isArray(ev.steps) ? ev.steps : [], ok: !!ev.ok, model: String(ev.model ?? "") } };
     case "signin_needed":
       return { ...state, signinNeeded: String(ev.provider ?? "") };
     case "voice_transcript":

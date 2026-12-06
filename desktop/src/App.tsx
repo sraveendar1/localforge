@@ -27,6 +27,7 @@ import { VoiceButton } from "./VoiceButton";
 import { addRecentFolder, loadRecentFolders } from "./recentFolders";
 import type { ChatState } from "./state";
 import { SignInBanner } from "./SignInBanner";
+import { SessionHelp } from "./SessionHelp";
 import "./App.css";
 
 function App() {
@@ -101,6 +102,8 @@ function App() {
   // requests, which triggers more responses -- and a very plausible reason
   // the app felt slow regardless of the machine it ran on.
   const [signingIn, setSigningIn] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [checking, setChecking] = useState(false);
   const send = useCallback(
     (obj: object) => invoke("send_message", { message: JSON.stringify(obj) }).catch(err => setChat(s => addError(s, String(err)))),
     []
@@ -224,8 +227,11 @@ function App() {
   // Every paid model in play and its role(s): the right-hand panels list these.
   // The chevron tabs toggle a side panel and remember the choice. Only a click is
   // remembered: with no choice yet the right panel just starts closed on a narrow window.
+  const runCheck = () => { setChecking(true); send({ type: "session_check_request" }); };
+  const openHelp = () => setHelpOpen(true);
+  useEffect(() => { setChecking(false); }, [chat.sessionCheck]);
   const signIn = () => { setSigningIn(true); send({ type: "relogin", provider: chat.signinNeeded }); };
-  useEffect(() => { setSigningIn(false); }, [chat.setupResult?.n]);
+  useEffect(() => { setSigningIn(false); if (helpOpen && chat.setupResult?.ok) runCheck(); /* eslint-disable-next-line */ }, [chat.setupResult?.n]);
   const toggleLeft = () => { const next = !leftNavOpen; setLeftNavOpen(next); savePanelOpen("left", next); };
   const toggleRight = () => { const next = !rightOpen; setRightOpen(next); savePanelOpen("right", next); };
   const sideLayout = (name: "left" | "right"): PanelLayout => ({
@@ -358,11 +364,12 @@ function App() {
           source={chat.modelsSource}
           onChange={which => (which && which !== "frontier" ? openWizard(1, which) : openWizard(0))}
           onManageAccounts={() => { setManageOpen(true); send({ type: "setup_status_request" }); }}
+          onHelp={openHelp}
           upgrade={chat.upgrade}
           decision={chat.decision}
           localModels={(chat.setup?.ollama.models ?? []).map(m => m.name)}
           onDecision={(action, model) => send(action === "set" ? { type: "set_decision_model", model } : { type: "pull_model", model, ctx: "decision", use_as: { decision: true } })}
-          banner={<SignInBanner compact provider={chat.signinNeeded} busy={signingIn} message={chat.setupResult && !chat.setupResult.ok ? chat.setupResult.message : undefined} onSignIn={signIn} />}
+          banner={<SignInBanner compact provider={chat.signinNeeded} busy={signingIn} message={chat.setupResult && !chat.setupResult.ok ? chat.setupResult.message : undefined} onSignIn={signIn} onHelp={openHelp} />}
           pulls={chat.pulls}
           onUpgrade={(action, extra) => send(action === "check" ? { type: "upgrade_check" } : action === "apply" ? { type: "upgrade_apply" } : action === "research" ? { type: "research_models" } : { type: "research_adopt", ...extra })}
         />}
@@ -457,7 +464,7 @@ function App() {
               </button>
             </div>
           )}
-          <SignInBanner provider={chat.signinNeeded} busy={signingIn} message={chat.setupResult && !chat.setupResult.ok ? chat.setupResult.message : undefined} onSignIn={signIn} />
+          <SignInBanner provider={chat.signinNeeded} busy={signingIn} message={chat.setupResult && !chat.setupResult.ok ? chat.setupResult.message : undefined} onSignIn={signIn} onHelp={openHelp} />
           <div className="flex gap-2 border-t border-mx-dim p-3">
             <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={onImageSelected} />
             <button
@@ -540,6 +547,15 @@ function App() {
           <Curtain title="System"><SystemPanel stats={chat.systemStats} /></Curtain>
         </RightPanel>}
       </div>
+      {helpOpen && (
+        <SessionHelp
+          check={chat.sessionCheck} checking={checking} signingIn={signingIn} provider={chat.signinNeeded || "anthropic"}
+          onRun={runCheck} onSignIn={() => { setSigningIn(true); send({ type: "relogin", provider: chat.signinNeeded || "anthropic" }); }}
+          onKeys={() => { setHelpOpen(false); setManageOpen(true); send({ type: "setup_status_request" }); }}
+          onSwitch={() => { setHelpOpen(false); openWizard(0); }}
+          onClose={() => setHelpOpen(false)}
+        />
+      )}
       {overlaySetup && chat.setup && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/80 p-6" role="dialog" aria-modal="true" aria-label="Accounts and keys" data-testid="setup-overlay">
           <div className="w-full max-w-xl rounded-sm border border-mx-mid bg-mx-bg">

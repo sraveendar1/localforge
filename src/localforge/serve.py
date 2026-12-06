@@ -136,6 +136,66 @@ def _orchestrator_readiness(model: str, cli_provider: str | None) -> tuple[bool,
     return False, f"{model} needs a {_PROVIDER_LABELS.get(provider, provider)} API key or login, and none is set up yet"
 
 
+_PROVIDER_HOSTS = {"anthropic": "api.anthropic.com", "openai": "api.openai.com", "gemini": "generativelanguage.googleapis.com"}
+
+
+def _session_check(model: str, cli_provider: str | None) -> list[dict]:
+    """The self-guided "get my session working again" walk-through: one step per thing that can be wrong
+    on the route the orchestrator really uses, each saying what it found and, when it can be fixed from
+    the app, `fix` (signin / keys / switch / install / wait). Never raises; the sign-in step runs the CLI
+    once (a trivial prompt), so this belongs on its own thread."""
+    import socket
+
+    from localforge import cli
+
+    steps: list[dict] = []
+
+    def add(id_: str, label: str, state: str, detail: str = "", fix: str = "") -> None:
+        steps.append({"id": id_, "label": label, "state": state, "detail": detail, "fix": fix})
+
+    try:
+        if model.startswith(local_transport.PREFIXES):
+            add("route", "How the planner connects", "ok", f"{local_transport.model_name(model)}, running on this computer (no sign-in needed).")
+            ready, why = _orchestrator_readiness(model, cli_provider)
+            add("local", "The model is downloaded and Ollama is running", "ok" if ready else "fail", "" if ready else why, "" if ready else "switch")
+            return steps
+        provider = cli_provider or cli._cloud_provider(model) or ""
+        label = _PROVIDER_LABELS.get(provider, provider.title() or "the provider")
+        host = _PROVIDER_HOSTS.get(provider)
+        if host:
+            try:
+                socket.create_connection((host, 443), timeout=4).close()
+                add("net", f"Internet reaches {label}", "ok")
+            except OSError:
+                add("net", f"Internet reaches {label}", "warn", f"Couldn't reach {host}. Check your connection or VPN/proxy; the steps below may fail only because of that.")
+        if cli_provider:
+            spec = config.FRONTIER_CLI_AUTH[cli_provider]
+            add("route", "How the planner connects", "ok", f"{model}, through your {label} login (a subscription, no API key).")
+            if not cli_transport.available(cli_provider):
+                add("cli", f"`{spec['command']}` is installed", "fail", cli_transport.requirements_message(cli_provider), "install")
+                return steps
+            add("cli", f"`{spec['command']}` is installed", "ok")
+            works, why = cli_transport.probe(cli_provider)
+            if works:
+                add("login", f"You're signed in to {label}", "ok", "It answered a test message.")
+            elif cli_transport.looks_like_limit(why):
+                add("login", f"You're signed in to {label}", "warn", f"Signed in, but the account hit a usage limit: {why[:160]}. Wait for it to reset, or switch to another model.", "switch")
+            elif _SIGNIN_EXPIRED.search(why) or "log in" in why.lower() or "login" in why.lower():
+                add("login", f"You're signed in to {label}", "fail", "The sign-in has expired or is missing.", "signin")
+            else:
+                add("login", f"You're signed in to {label}", "fail", f"`{spec['command']}` didn't answer: {why[:200]}", "signin")
+            return steps
+        env_var = config.FRONTIER_PROVIDERS.get(provider) if provider else None
+        add("route", "How the planner connects", "ok", f"{model}, through your {label} API key.")
+        if env_var and not os.environ.get(env_var):
+            add("key", f"A {label} API key is saved", "fail", "None is saved yet.", "keys")
+        else:
+            add("key", f"A {label} API key is saved", "ok", "If requests are still refused, the key may have been revoked: paste a new one.", "keys")
+    except Exception as exc:  # a diagnostic must not itself fail
+        add("error", "Checking", "fail", f"The check itself stopped: {str(exc)[:200]}", "switch")
+    return steps
+
+
 def _setup_status(model: str, cli_provider: str | None) -> dict:
     """Everything the first-run screen needs, without any secret in it."""
     ready, reason = _orchestrator_readiness(model, cli_provider)
@@ -1100,6 +1160,11 @@ class StdioServer:
             ).start()
         elif message_type == "transcribe_audio":
             threading.Thread(target=self._transcribe_audio, args=(message.get("id"), str(message.get("data", "")), str(message.get("mime", ""))), daemon=True).start()
+        elif message_type == "session_check_request":
+            def _session():
+                steps = _session_check(self.frontier_model, self.cli_provider)
+                self.emit("session_check", steps=steps, ok=not any(x["state"] == "fail" for x in steps), model=self.frontier_model)
+            threading.Thread(target=_session, daemon=True).start()
         elif message_type == "relogin":
             threading.Thread(target=self._relogin, args=(str(message.get("provider", "")),), daemon=True).start()
         elif message_type == "setup_use_login":

@@ -45,3 +45,37 @@ def test_relogin_reports_a_failed_or_unanswering_login(monkeypatch):
     monkeypatch.setattr(subprocess, "run", lambda cmd, **k: types.SimpleNamespace(returncode=1, stdout="", stderr="cancelled"))
     s._relogin("anthropic")
     assert s.events[-1][1]["ok"] is False and "cancelled" in s.events[-1][1]["message"]
+
+
+def _steps(monkeypatch, model="claude-sonnet-5", cli="anthropic", **patch):
+    import socket
+    monkeypatch.setattr(socket, "create_connection", lambda *a, **k: types.SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(cli_transport, "available", lambda p: patch.get("available", True))
+    monkeypatch.setattr(cli_transport, "probe", lambda p: patch.get("probe", (True, "")))
+    return {s["id"]: s for s in serve._session_check(model, cli)}
+
+
+def test_the_walkthrough_passes_when_everything_works(monkeypatch):
+    steps = _steps(monkeypatch)
+    assert all(s["state"] == "ok" for s in steps.values()) and "login" in steps
+
+
+def test_the_walkthrough_points_an_expired_login_at_sign_in(monkeypatch):
+    steps = _steps(monkeypatch, probe=(False, "Failed to authenticate: OAuth session expired"))
+    assert steps["login"]["state"] == "fail" and steps["login"]["fix"] == "signin"
+
+
+def test_the_walkthrough_treats_a_usage_limit_as_a_warning_not_a_signin(monkeypatch):
+    steps = _steps(monkeypatch, probe=(False, "You've hit your session limit · resets 11:40am"))
+    assert steps["login"]["state"] == "warn" and steps["login"]["fix"] == "switch"
+
+
+def test_the_walkthrough_stops_at_a_missing_cli(monkeypatch):
+    steps = _steps(monkeypatch, available=False)
+    assert steps["cli"]["fix"] == "install" and "login" not in steps
+
+
+def test_the_walkthrough_asks_for_a_missing_api_key(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    steps = _steps(monkeypatch, cli=None)
+    assert steps["key"]["state"] == "fail" and steps["key"]["fix"] == "keys"

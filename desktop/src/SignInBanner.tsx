@@ -1,6 +1,6 @@
 // One obvious way back in when a provider login has lapsed: a single button that opens the browser.
-export function SignInBanner({ provider, busy, message, onSignIn, compact }: {
-  provider: string; busy: boolean; message?: string; onSignIn: () => void; compact?: boolean;
+export function SignInBanner({ provider, busy, message, onSignIn, onHelp, compact }: {
+  provider: string; busy: boolean; message?: string; onSignIn: () => void; onHelp?: () => void; compact?: boolean;
 }) {
   if (!provider) return null;
   const name = provider.charAt(0).toUpperCase() + provider.slice(1);
@@ -12,6 +12,7 @@ export function SignInBanner({ provider, busy, message, onSignIn, compact }: {
         className="mt-2 w-full rounded-sm border border-mx-green bg-mx-panel2 px-2 py-1 text-mx-green hover:text-mx-bright disabled:opacity-60">
         {busy ? "Waiting for the browser…" : `Sign in to ${name} again`}
       </button>
+      {onHelp && <button type="button" data-testid="signin-help" onClick={onHelp} className="mt-1 text-mx-muted underline hover:text-mx-bright">Still stuck? Walk me through it</button>}
       {message && !busy && <div className="mt-1 text-mx-red">{message}</div>}
     </div>
   );

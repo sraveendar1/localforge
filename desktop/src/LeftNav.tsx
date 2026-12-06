@@ -24,6 +24,7 @@ export function LeftNav({
   source,
   onChange,
   onManageAccounts,
+  onHelp,
   upgrade,
   decision,
   localModels,
@@ -47,6 +48,7 @@ export function LeftNav({
   source: "project" | "defaults" | null;
   onChange: (which: "frontier" | string | null) => void;
   onManageAccounts: () => void;
+  onHelp?: () => void;
   upgrade?: UpgradeState;
   decision?: DecisionState;
   localModels?: string[];
@@ -124,6 +126,7 @@ export function LeftNav({
               source={source}
               onChange={onChange}
               onManageAccounts={onManageAccounts}
+              onHelp={onHelp}
               upgrade={upgrade}
               decision={decision}
               localModels={localModels}

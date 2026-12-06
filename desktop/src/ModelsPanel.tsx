@@ -25,6 +25,7 @@ export function ModelsPanel({
   source,
   onChange,
   onManageAccounts,
+  onHelp,
   upgrade,
   decision,
   localModels,
@@ -38,6 +39,7 @@ export function ModelsPanel({
   source: "project" | "defaults" | null;
   onChange: (which: "frontier" | string | null) => void;  // opens the model screen in the centre, at that model
   onManageAccounts: () => void;
+  onHelp?: () => void;
   upgrade?: UpgradeState;
   decision?: DecisionState;
   localModels?: string[];
@@ -135,6 +137,12 @@ export function ModelsPanel({
           Accounts &amp; keys…
           <span className="block text-[10px] text-mx-muted">Add an API key or sign in</span>
         </button>
+        {onHelp && (
+          <button type="button" disabled={!connected} onClick={onHelp} data-testid="connection-help" className="rounded-sm border border-mx-dim px-2 py-1 text-center text-mx-mid hover:border-mx-mid hover:text-mx-bright disabled:opacity-50">
+            Connection help…
+            <span className="block text-[10px] text-mx-muted">Not connecting? Fix it step by step</span>
+          </button>
+        )}
       </div>
     </div>
   );
