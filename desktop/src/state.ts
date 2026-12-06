@@ -113,7 +113,7 @@ export type InstalledModel = { name: string; sizeGb: number; uses: string[]; man
 export type GitStatus = { is_repo: boolean; branch?: string; remote?: string; on_github?: boolean; changes?: number; ahead?: number | null; error?: string };
 export type Connector = {
   id: string; name: string; description: string; connected: boolean; account: string;
-  enabled: boolean; auto_upload: boolean; token_page: string; status?: GitStatus;
+  enabled: boolean; auto_upload: boolean; token_page: string; suggested_name?: string; status?: GitStatus;
 };
 
 export type ChatState = {

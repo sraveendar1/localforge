@@ -1221,6 +1221,8 @@ class StdioServer:
             if self._pending_push and self._pending_push["id"] == message.get("id"):
                 self._pending_push = None
                 self.emit("system_text", text="Push cancelled. Nothing was committed or sent.")
+        elif message_type == "connector_create_repo":
+            threading.Thread(target=self._create_repo, args=(str(message.get("name", "")), message.get("private", True) is not False), daemon=True).start()
         elif message_type == "connector_upload":
             threading.Thread(target=self._connector_upload, args=(str(message.get("message", "")), False), daemon=True).start()
         elif message_type == "session_check_request":
@@ -1611,6 +1613,17 @@ class StdioServer:
         self._push_seq += 1
         self._pending_push = {"id": self._push_seq, "fingerprint": info.pop("fingerprint"), "branch": info["branch"], "protected": info["protected"]}
         self.emit("push_proposal", id=self._push_seq, automatic=automatic, **info)
+
+    def _create_repo(self, name: str, private: bool) -> None:
+        """One click for a new project: create the GitHub repository, link this folder, then show the
+        usual push card for the first commit (nothing is committed or pushed until it is confirmed)."""
+        from localforge import connectors
+        if self.busy:
+            return self._push_said(False, "A task is still changing files. Create the repository when it has finished.")
+        ok, text = connectors.create_repo(self.root, name, private)
+        self._push_said(ok, text)
+        if ok:
+            self._connector_upload("Initial commit", False)
 
     def _push_said(self, ok: bool, text: str, **extra) -> None:
         self.emit("connector_result", id="github", ok=ok, message=text, **extra)

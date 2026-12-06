@@ -46,6 +46,39 @@ export function ActiveConnectors({ items, onManage, onUpload, busy }: {
   );
 }
 
+// A new project has no GitHub repository yet: one click creates it, links the folder and shows the
+// push card for the first commit.
+function CreateRepo({ suggested, busy, disabled, onCreate }: {
+  suggested: string; busy: boolean; disabled: boolean; onCreate: (name: string, isPrivate: boolean) => void;
+}) {
+  const [name, setName] = useState(suggested);
+  const [isPrivate, setPrivate] = useState(true);
+  const valid = /^[A-Za-z0-9._-]{1,100}$/.test(name.trim());
+  return (
+    <div className="rounded-sm border border-mx-amber bg-mx-bg p-2 text-xs" data-testid="create-repo">
+      <div className="font-semibold text-mx-amber">This folder isn't on GitHub yet</div>
+      <div className="mt-0.5 text-mx-muted">Create a repository for it on your account and push this project there.</div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <input value={name} onChange={e => setName(e.target.value)} aria-label="Repository name" data-testid="repo-name"
+          className="min-w-0 flex-1 rounded-sm border border-mx-dim bg-mx-panel2 px-2 py-1 text-sm text-mx-bright" />
+        <div className="flex overflow-hidden rounded-sm border border-mx-dim" role="radiogroup" aria-label="Visibility">
+          {[true, false].map(p => (
+            <button key={String(p)} type="button" role="radio" aria-checked={isPrivate === p} onClick={() => setPrivate(p)} data-testid={p ? "repo-private" : "repo-public"}
+              className={"px-2 py-1 " + (isPrivate === p ? "bg-mx-dim text-mx-bright" : "text-mx-muted hover:text-mx-bright")}>{p ? "Private" : "Public"}</button>
+          ))}
+        </div>
+        <button type="button" disabled={!valid || busy || disabled} data-testid="create-repo-button" onClick={() => onCreate(name.trim(), isPrivate)}
+          title={disabled ? "Wait for the running task to finish" : ""}
+          className="rounded-sm border border-mx-green px-3 py-1 text-mx-green hover:text-mx-bright disabled:opacity-40">
+          {busy ? "Creating…" : "Create & push…"}
+        </button>
+      </div>
+      {!valid && name && <div className="mt-1 text-mx-red">Use only letters, numbers, dots, dashes and underscores.</div>}
+      <div className="mt-1 text-[11px] text-mx-muted">Adds a .gitignore (keeps .env and secrets out) if there isn't one. You review the first push before anything is sent.</div>
+    </div>
+  );
+}
+
 // The Connectors dialog (opened from the top bar): connect an account once, then choose per project.
 export function ConnectorsDialog({ items, result, send, onClose, running }: {
   items: Connector[]; result: Result; send: (o: object) => void; onClose: () => void; running: boolean;
@@ -89,6 +122,10 @@ export function ConnectorsDialog({ items, result, send, onClose, running }: {
               </div>
             ) : (
               <div className="mt-2 space-y-2">
+                {c.id === "github" && !(c.status?.is_repo && c.status?.remote) && !c.status?.error && (
+                  <CreateRepo suggested={c.suggested_name ?? ""} busy={busy === "create"} disabled={running}
+                    onCreate={(name, isPrivate) => { setBusy("create"); send({ type: "connector_create_repo", name, private: isPrivate }); }} />
+                )}
                 <label className="flex items-center gap-2 text-mx-mid">
                   <input type="checkbox" checked={c.enabled} data-testid="connector-enabled" onChange={e => send({ type: "connector_set", id: c.id, enabled: e.target.checked })} />
                   Use in this project

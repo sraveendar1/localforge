@@ -220,7 +220,8 @@ def preview(root: Path, message: str = "") -> dict:
         unpushed = _git(root, "log", "--oneline", "-n", "10").stdout.splitlines()
     branch = status["branch"]
     return {
-        "ok": True, "branch": branch, "remote": status["remote"], "protected": branch in PROTECTED_BRANCHES,
+        "ok": True, "branch": branch, "remote": status["remote"],
+        "protected": branch in PROTECTED_BRANCHES and not first_push_to_new_repo(root, status),
         "files": files[:50], "file_count": len(files), "unpushed": unpushed, "new_branch": status.get("ahead") is None,
         "message": " ".join((message or "").split())[:200] or "Update from LocalForge",
         "nothing": not files and status.get("ahead") == 0, "fingerprint": fingerprint(root),
@@ -236,7 +237,7 @@ def upload(root: Path, message: str, allow_protected: bool = False) -> tuple[boo
     if problem:
         return False, problem
     branch = status["branch"]
-    if branch in PROTECTED_BRANCHES and not allow_protected:
+    if branch in PROTECTED_BRANCHES and not allow_protected and not first_push_to_new_repo(root, status):
         return False, f"Not pushed: `{branch}` is the main branch, and pushing to it needs your explicit confirmation."
     committed = ""
     if status.get("changes"):
@@ -271,6 +272,116 @@ def push_hint(why: str) -> str:
     return ""
 
 
+# --- one-click repository creation ---------------------------------------------------------------
+
+REPO_NAME = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
+DEFAULT_GITIGNORE = """# Added by LocalForge when it created this repository. Edit freely.
+.env
+.env.*
+*.pem
+*.key
+.DS_Store
+__pycache__/
+*.pyc
+.venv/
+venv/
+node_modules/
+dist/
+build/
+.localforge/
+"""
+
+
+def suggested_repo_name(root: Path) -> str:
+    """The folder's name, made into a valid repository name."""
+    name = re.sub(r"[^A-Za-z0-9._-]+", "-", Path(root).name).strip("-.") or "project"
+    return name[:100]
+
+
+def first_push_to_new_repo(root: Path, status: dict | None = None) -> bool:
+    """The repository was just created by LocalForge and nothing has been pushed to it yet: its
+    `main` holds nothing to overwrite, so the first push isn't treated as a risky push to main."""
+    status = status or git_status(root)
+    created = (project_settings(root).get("github") or {}).get("created_remote")
+    return bool(created) and created == status.get("remote") and status.get("ahead") is None
+
+
+def _github(method: str, path: str, token: str, body: dict | None = None):
+    import httpx
+
+    return httpx.request(
+        method, f"https://api.github.com{path}", json=body, timeout=20.0, verify=tls_verify(),
+        headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "User-Agent": "localforge"},
+    )
+
+
+def create_repo(root: Path, name: str, private: bool = True) -> tuple[bool, str]:
+    """Create a GitHub repository for this folder and link it as `origin`: `git init` on `main` if
+    needed, a .gitignore if there is none, a commit identity if git has none, then the repository on
+    GitHub, then the link. Everything that can be checked is checked before anything is created.
+    Returns (ok, what happened)."""
+    import httpx
+
+    token = github_token()
+    if not token:
+        return False, "GitHub isn't connected. Paste a token in Connectors first."
+    name = (name or "").strip() or suggested_repo_name(root)
+    if not REPO_NAME.match(name):
+        return False, "Use only letters, numbers, dots, dashes and underscores in the repository name."
+    status = git_status(root)
+    if status.get("error"):
+        return False, "git isn't installed on this computer. Install it (on a Mac: xcode-select --install), then try again."
+    if status.get("is_repo") and status.get("remote"):
+        return False, f"This folder is already linked to {status['remote']}, so there's nothing to create."
+
+    # 1. the folder (harmless if the GitHub step fails afterwards)
+    if not status.get("is_repo"):
+        made = _git(root, "init", "-b", "main")
+        if made.returncode != 0:  # git older than 2.28 has no -b
+            made = _git(root, "init")
+            _git(root, "symbolic-ref", "HEAD", "refs/heads/main")
+        if made.returncode != 0:
+            return False, f"Couldn't make this folder a git repository: {_clean(made.stderr or made.stdout)}"
+    ignore = Path(root) / ".gitignore"
+    if not ignore.exists():
+        try:
+            ignore.write_text(DEFAULT_GITIGNORE)
+        except OSError:
+            pass  # not essential: the push review still lists every file before anything is sent
+
+    # 2. the repository on GitHub
+    try:
+        resp = _github("POST", "/user/repos", token, {"name": name, "private": bool(private), "auto_init": False})
+    except httpx.HTTPError as exc:
+        return False, f"Couldn't reach GitHub ({str(exc)[:160]}). Nothing was created on GitHub."
+    if resp.status_code == 422:
+        return False, f"You already have a repository called {name} on GitHub. Pick another name."
+    if resp.status_code in (401, 403, 404):
+        return False, ("Your token isn't allowed to create repositories. For a classic token, tick **repo**; for a "
+                       "fine-grained one, give it \"Administration: Read and write\" on your account. Then reconnect GitHub.")
+    if resp.status_code != 201:
+        return False, f"GitHub answered {resp.status_code}; nothing was created."
+    data = resp.json()
+    url = str(data.get("clone_url") or (str(data.get("html_url") or "") + ".git"))
+    owner = (data.get("owner") or {})
+
+    # 3. link it, and give git an author if it has none (GitHub's private no-reply address)
+    linked = _git(root, "remote", "add", "origin", url)
+    if linked.returncode != 0:
+        return False, f"Created {data.get('html_url')} on GitHub, but couldn't link this folder to it: {_clean(linked.stderr)}"
+    if not _git(root, "config", "user.email").stdout.strip() and owner.get("login"):
+        _git(root, "config", "user.email", f"{owner.get('id')}+{owner['login']}@users.noreply.github.com")
+        if not _git(root, "config", "user.name").stdout.strip():
+            _git(root, "config", "user.name", str(owner["login"]))
+    settings = project_settings(root)
+    entry = dict(settings.get("github") or {})
+    entry.update(enabled=True, created_remote=_clean(url))
+    settings["github"] = entry
+    (memory.ensure_dir(root) / _FILE).write_text(json.dumps(settings, indent=2))
+    kind = "private" if data.get("private", private) else "public"
+    return True, f"Created the {kind} repository {data.get('html_url') or name} and linked this folder to it."
+
+
 def summary(root: Path) -> list[dict]:
     """Every connector with its account and per-project state, for the app."""
     settings = project_settings(root)
@@ -280,7 +391,7 @@ def summary(root: Path) -> list[dict]:
         entry = settings.get(item["id"]) or {}
         row = {**item, "connected": bool(token), "account": os.environ.get("LOCALFORGE_GITHUB_LOGIN", "") if token else "",
                "enabled": bool(entry.get("enabled")), "auto_upload": bool(entry.get("enabled") and entry.get("auto_upload")),
-               "token_page": TOKEN_PAGE}
+               "token_page": TOKEN_PAGE, "suggested_name": suggested_repo_name(root)}
         # the status (and so the branch, shown in the top bar) whether or not the connector is on here
         row["status"] = git_status(root)
         out.append(row)

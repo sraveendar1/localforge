@@ -327,3 +327,110 @@ def test_a_refused_push_says_what_to_do():
     assert "Contents: Read and write" in connectors.push_hint("remote: Permission to me/x.git denied to octocat. 403")
     assert "Reconnect" in connectors.push_hint("fatal: Authentication failed for 'https://github.com/me/x.git/'")
     assert "pull them first" in connectors.push_hint("! [rejected] main -> main (fetch first)")
+
+
+# --- one-click repository creation for a new project --------------------------------------------
+
+@pytest.fixture
+def new_project(tmp_path, monkeypatch):
+    """A plain folder (not a git repo yet), a connected token, and a fake GitHub whose new repository
+    is a local bare repo standing in for it."""
+    folder = tmp_path / "My Trading Bot"
+    folder.mkdir()
+    (folder / "app.py").write_text("print('hi')\n")
+    (folder / ".env").write_text("SECRET=1\n")
+    monkeypatch.setenv(connectors.GITHUB_TOKEN_ENV, "ghp_" + "x" * 36)
+    calls = []
+
+    def fake_github(method, path, token, body=None):
+        calls.append((method, path, body))
+        remote = tmp_path / "github.com" / "octocat" / f"{body['name']}.git"
+        remote.mkdir(parents=True)
+        git(remote, "init", "--bare", "-q")
+        return _Resp(201, {"clone_url": str(remote), "html_url": f"https://github.com/octocat/{body['name']}",
+                           "private": body["private"], "owner": {"login": "octocat", "id": 42}})
+
+    monkeypatch.setattr(connectors, "_github", fake_github)
+    return folder, calls, tmp_path
+
+
+def test_one_click_creates_the_repo_links_the_folder_and_protects_secrets(new_project, monkeypatch):
+    folder, calls, base = new_project
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(base / "no-global-gitconfig"))  # a Mac where git has no name/email yet
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    ok, text = connectors.create_repo(folder, "", private=True)
+    assert ok and "private repository" in text
+    assert calls == [("POST", "/user/repos", {"name": "My-Trading-Bot", "private": True, "auto_init": False})]
+    assert git(folder, "symbolic-ref", "--short", "HEAD").strip() == "main"
+    assert git(folder, "remote", "get-url", "origin").strip().endswith("My-Trading-Bot.git")
+    assert ".env" in (folder / ".gitignore").read_text()
+    assert git(folder, "config", "user.email").strip() == "42+octocat@users.noreply.github.com"
+    assert connectors.enabled(folder, "github")
+
+
+def test_the_first_push_to_a_new_repo_needs_no_main_warning_but_later_ones_do(new_project):
+    folder, _, base = new_project
+    connectors.create_repo(folder, "bot", private=True)
+    p = connectors.preview(folder, "Initial commit")
+    assert p["ok"] and p["branch"] == "main" and not p["protected"]
+    assert ".env" not in " ".join(p["files"])  # the .gitignore keeps the secret out
+    ok, text = connectors.upload(folder, "Initial commit")
+    assert ok, text
+    assert "Initial commit" in git(base / "github.com" / "octocat" / "bot.git", "log", "--oneline", "main")
+    (folder / "app.py").write_text("print('changed')\n")
+    assert connectors.preview(folder, "x")["protected"]  # from now on main is main
+
+
+def test_an_existing_git_identity_is_kept(new_project, monkeypatch):
+    folder, _, base = new_project
+    cfg = base / "global-gitconfig"
+    cfg.write_text("[user]\n\tname = Me\n\temail = me@example.com\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(cfg))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    connectors.create_repo(folder, "bot")
+    local = subprocess.run(["git", "config", "--local", "user.email"], cwd=folder, capture_output=True, text=True).stdout.strip()
+    assert local == ""  # your own identity is used; nothing is written into the repo
+
+
+def test_an_existing_gitignore_is_left_alone(new_project):
+    folder, _, _ = new_project
+    (folder / ".gitignore").write_text("mine\n")
+    connectors.create_repo(folder, "bot")
+    assert (folder / ".gitignore").read_text() == "mine\n"
+
+
+def test_a_folder_already_linked_isnt_given_a_second_repo(repo):
+    root, _ = repo
+    ok, text = connectors.create_repo(root, "x")
+    assert not ok and "already linked" in text
+
+
+@pytest.mark.parametrize("status, expect", [(422, "already have a repository"), (403, "isn't allowed to create")])
+def test_github_refusals_are_explained_and_nothing_is_linked(new_project, monkeypatch, status, expect):
+    folder, _, _ = new_project
+    monkeypatch.setattr(connectors, "_github", lambda *a, **k: _Resp(status))
+    ok, text = connectors.create_repo(folder, "bot")
+    assert not ok and expect in text
+    assert not git(folder, "remote").strip()
+
+
+def test_a_bad_name_or_no_token_is_refused_before_anything_happens(new_project, monkeypatch):
+    folder, calls, _ = new_project
+    assert "letters, numbers" in connectors.create_repo(folder, "my bot!")[1]
+    monkeypatch.delenv(connectors.GITHUB_TOKEN_ENV)
+    assert "isn't connected" in connectors.create_repo(folder, "bot")[1]
+    assert not calls and not (folder / ".git").exists()
+
+
+def test_the_app_creates_then_shows_the_push_card(new_project, monkeypatch):
+    folder, _, _ = new_project
+    s = _server(folder, monkeypatch)
+    s._create_repo("bot", True)
+    results = [k for t, k in s.events if t == "connector_result"]
+    assert results[0]["ok"] and "Created" in results[0]["message"]
+    p = _proposal(s)
+    assert p["branch"] == "main" and not p["protected"] and p["message"] == "Initial commit"
+
+
+def test_the_suggested_name_comes_from_the_folder(tmp_path):
+    assert connectors.suggested_repo_name(tmp_path / "My Trading Bot!") == "My-Trading-Bot"
