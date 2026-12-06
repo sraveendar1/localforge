@@ -30,7 +30,7 @@ export function RightPanel({ open, onToggle, layout, children }: { open: boolean
         >
           <div className="mb-2 flex justify-end"><ExpandButton expanded={expanded} onToggle={layout.onToggleExpand} label="the side panel" /></div>
           {/* Expanded, the sections flow into columns so a wide window is used, not stretched. */}
-          <div className={expanded ? "gap-6 [column-width:24rem] [&>*]:mb-4 [&>*]:break-inside-avoid" : "space-y-3"}>{children}</div>
+          <div className={expanded ? "gap-6 [column-width:24rem] [&>*]:mb-4 [&>*]:break-inside-avoid" : "space-y-5"}>{children}</div>
         </aside>
       )}
     </div>

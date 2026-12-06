@@ -100,7 +100,7 @@ export function TodoList({ todos, queued = [] }: { todos: Todo[]; queued?: strin
       {todos.length === 0 ? (
         <p className="text-xs text-mx-muted">No plan yet — it appears once a task has more than a couple of steps.</p>
       ) : (
-        <ul className="space-y-1 text-sm">
+        <ul className="space-y-1 text-xs">
           {todos.map((todo, i) => (
             <li key={i} className="flex gap-2">
               <span className={todo.status === "pending" ? "text-mx-muted" : todo.status === "in_progress" ? "text-mx-amber" : "text-mx-green"}>{todo.status === "completed" ? "●" : todo.status === "in_progress" ? "◐" : "○"}</span>
@@ -248,7 +248,7 @@ export function MessageView({ message, thinking, awaitingInput = false, onPlan }
     case "user":
       return (
         <div className="flex justify-end my-2">
-          <div className="max-w-[80%] whitespace-pre-wrap rounded-sm border border-mx-dim bg-mx-panel2 px-4 py-2 text-mx-bright">
+          <div className="max-w-[80%] whitespace-pre-wrap rounded-sm border border-mx-dim bg-mx-panel2 px-4 py-2 text-sm leading-relaxed text-mx-bright">
             {message.imageDataUrl && (
               <img src={message.imageDataUrl} alt="attached" className="mb-2 max-h-48 rounded-sm border border-mx-dim" />
             )}
@@ -283,11 +283,11 @@ export function MessageView({ message, thinking, awaitingInput = false, onPlan }
           ) : message.text && awaitingInput ? (
             <div className="mt-1 rounded-sm border border-mx-amber bg-mx-panel2 px-3 py-2" role="status" data-testid="needs-input">
               <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-mx-amber">● Needs your input</div>
-              <RichText className="leading-relaxed text-mx-amber" text={message.text} />
+              <RichText className="text-sm leading-relaxed text-mx-amber" text={message.text} />
               <div className="mt-1 text-[11px] text-mx-muted">Type your answer in the box below.</div>
             </div>
           ) : (
-            message.text && <RichText className="mt-1 leading-relaxed" text={message.text} />
+            message.text && <RichText className="mt-1 text-sm leading-relaxed" text={message.text} />
           )}
           {!message.text && thinking && <div className="animate-pulse text-sm text-mx-muted">Thinking…{message.round ? ` round ${message.round}` : ""}</div>}
         </div>

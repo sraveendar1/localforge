@@ -69,7 +69,7 @@ export function LeftNav({
           data-expanded={expanded}
         >
           <div className="flex justify-end"><ExpandButton expanded={expanded} onToggle={layout.onToggleExpand} label="projects and models" /></div>
-          <div className={"flex flex-col gap-3 " + (expanded ? "mx-auto w-full max-w-3xl" : "")}>
+          <div className={"flex flex-col gap-5 " + (expanded ? "mx-auto w-full max-w-3xl" : "")}>
           <Curtain title="Projects">
             {recentFolders.length === 0 ? (
               <p className="text-mx-muted italic">No recent projects yet.</p>

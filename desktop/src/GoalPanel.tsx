@@ -76,7 +76,7 @@ export function GoalPanel({ memory, onItem, onGoal }: { memory: MemoryState; onI
         </div>
       )}
       {memory.progress.length > 0 && (
-        <div data-testid="goal-progress">
+        <div data-testid="goal-progress" className="mt-3">
           <h3 className="text-[11px] uppercase tracking-wide text-mx-mid">Recent progress</h3>
           <ul className="mt-1 space-y-1.5">
             {[...memory.progress].reverse().slice(0, allProgress ? undefined : PROGRESS_SHOWN).map((p, i) => {

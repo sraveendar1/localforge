@@ -337,9 +337,9 @@ function App() {
 
   return (
     <div className="flex h-full flex-col bg-mx-bg text-mx-mid">
-      <header className="flex items-center gap-3 border-b border-mx-dim px-4 py-2">
-        <span className="flex items-center gap-2" data-testid="brand"><Logo /><span className="font-semibold glow">localforge</span></span>
-        <span className={"h-2 w-2 rounded-full " + (chat.connected ? "bg-mx-bright" : "bg-mx-dim")} title={chat.connected ? "Connected" : "Not connected"} />
+      <header className="flex items-center gap-2 whitespace-nowrap border-b border-mx-dim px-4 py-2 lg:gap-3">
+        <span className="flex shrink-0 items-center gap-2" data-testid="brand"><Logo /><span className="font-semibold glow">localforge</span></span>
+        <span className={"h-2 w-2 shrink-0 rounded-full " + (chat.connected ? "bg-mx-bright" : "bg-mx-dim")} title={chat.connected ? "Connected" : "Not connected"} />
         <span className="min-w-0 truncate text-sm text-mx-muted" title={folder ?? ""}>{folder ?? "No folder"}</span>
         {gitBranch && <span className="shrink-0 rounded-sm border border-mx-dim px-1.5 text-xs text-mx-green" data-testid="git-branch" title="Current git branch">⎇ {gitBranch}</span>}
         <span className="flex-1" />
@@ -351,16 +351,16 @@ function App() {
           onClick={() => {
             openWizard(0);  // changing models happens in the centre of the window
           }}
-          className="max-w-xs truncate rounded-sm border border-mx-dim bg-mx-panel2 px-2 py-1 text-sm text-mx-bright hover:border-mx-mid disabled:opacity-50"
+          className="min-w-0 max-w-[14rem] shrink truncate rounded-sm border border-mx-dim bg-mx-panel2 px-2 py-1 text-sm text-mx-bright hover:border-mx-mid disabled:opacity-50"
         >
           {needsSetup ? "Set up models…" : chat.model || "model"}
         </button>
-        <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={chat.autoApprove} disabled={!chat.connected} onChange={e => send({ type: "set_auto", enabled: e.target.checked })} />Auto-approve</label>
-        <button className="rounded-sm border border-mx-dim bg-mx-panel2 px-3 py-1 text-sm text-mx-green hover:border-mx-mid hover:text-mx-bright disabled:opacity-50" data-testid="connectors-button" disabled={!chat.connected || !!chat.trustRequired} title="Connect GitHub and other services to this project" onClick={() => setConnectorsOpen(true)}>
+        <label className="flex shrink-0 items-center gap-1 text-sm"><input type="checkbox" checked={chat.autoApprove} disabled={!chat.connected} onChange={e => send({ type: "set_auto", enabled: e.target.checked })} />Auto-approve</label>
+        <button className="shrink-0 rounded-sm border border-mx-dim bg-mx-panel2 px-3 py-1 text-sm text-mx-green hover:border-mx-mid hover:text-mx-bright disabled:opacity-50" data-testid="connectors-button" disabled={!chat.connected || !!chat.trustRequired} title="Connect GitHub and other services to this project" onClick={() => setConnectorsOpen(true)}>
           Connectors
         </button>
-        <button className="rounded-sm border border-mx-dim bg-mx-panel2 px-3 py-1 text-sm text-mx-green hover:border-mx-mid hover:text-mx-bright" onClick={openFolder}>Open folder…</button>
-        <button className="rounded-sm border border-mx-dim bg-mx-panel2 px-3 py-1 text-sm text-mx-green hover:border-mx-mid hover:text-mx-bright" title="Open another project in its own window" data-testid="new-window" onClick={() => invoke("new_window").catch(err => setNotice(String(err)))}>New window</button>
+        <button className="hidden shrink-0 rounded-sm border border-mx-dim bg-mx-panel2 px-3 py-1 text-sm text-mx-green hover:border-mx-mid hover:text-mx-bright xl:inline-block" title="Also in File → Open Folder… (⌘O)" onClick={openFolder}>Open folder…</button>
+        <button className="hidden shrink-0 rounded-sm border border-mx-dim bg-mx-panel2 px-3 py-1 text-sm text-mx-green hover:border-mx-mid hover:text-mx-bright xl:inline-block" title="Open another project in its own window (also File → New Window)" data-testid="new-window" onClick={() => invoke("new_window").catch(err => setNotice(String(err)))}>New window</button>
       </header>
       {notice && (
         <div role="status" data-testid="window-notice" className="flex items-center justify-between gap-3 border-b border-mx-amber bg-mx-panel2 px-4 py-1.5 text-xs text-mx-amber">

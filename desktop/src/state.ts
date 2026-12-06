@@ -590,7 +590,8 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
         error: r.error ? String(r.error) : null,
         durationS: Number(r.duration_s ?? 0),
         steps: Number(r.steps ?? 0),
-        files: Array.isArray(r.files) ? r.files : [],
+        // tolerate a bare path (never sent today) rather than crash the card on it
+        files: (Array.isArray(r.files) ? r.files : []).map((f: any) => typeof f === "string" ? { action: "Changed", path: f, by: "" } : { action: String(f?.action ?? "Changed"), path: String(f?.path ?? ""), by: String(f?.by ?? "") }),
         delegations: Array.isArray(r.delegations) ? r.delegations : [],
         commands: Array.isArray(r.commands) ? r.commands : [],
         reads: Number(r.reads ?? 0),
