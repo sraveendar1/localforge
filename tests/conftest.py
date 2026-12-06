@@ -60,8 +60,10 @@ def _no_active_project():
     import localforge.project_models as project_models
 
     project_models.deactivate()
+    project_models.last_replacements = []
     yield
     project_models.deactivate()
+    project_models.last_replacements = []
 
 
 @pytest.fixture(autouse=True)

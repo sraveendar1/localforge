@@ -54,10 +54,16 @@ def test_a_model_that_no_longer_fits_is_replaced_by_one_that_does():
     assert plan.remove == ["qwen2.5-coder:14b"]
 
 
-def test_the_users_own_models_are_only_mentioned_never_removed():
+def test_a_replaced_model_is_removed_even_if_the_user_installed_it():
+    # asked for: "if there is a better model, remove the older one and replace it"
     plan = _plan(M4_PRO_48, {"qwen2.5-coder:7b"}, managed=set())
-    assert plan.upgrades  # still upgraded...
-    assert plan.remove == [] and plan.unused_own == ["qwen2.5-coder:7b"]  # ...but theirs isn't touched
+    assert plan.upgrades and plan.remove == ["qwen2.5-coder:7b"]
+
+
+def test_the_users_own_models_nothing_replaces_are_only_mentioned():
+    # devstral is replaced (so removed); qwen2.5-coder:14b is simply no longer used: only mentioned
+    plan = _plan(M4_PRO_48, {"devstral-small-2:24b", "qwen2.5-coder:14b"}, managed=set())
+    assert "qwen2.5-coder:14b" in plan.unused_own and "qwen2.5-coder:14b" not in plan.remove
 
 
 def test_models_outside_the_catalog_are_never_touched():
@@ -240,12 +246,13 @@ def test_not_now_changes_nothing(machine, monkeypatch):
     assert machine == [] and upgrades.AUTO_UPGRADE_ENV_VAR not in os.environ
 
 
-def test_upgrade_command_with_yes_never_removes_the_users_own_models(monkeypatch):
+def test_upgrade_command_with_yes_replaces_and_removes_the_old_model(monkeypatch):
     ollama = FakeOllama()
     monkeypatch.setattr(cli_module, "OllamaBackend", lambda: ollama)
     monkeypatch.setattr(cli_module, "detect_hardware", lambda: M4_PRO_48)
-    cli_module.upgrade(yes=True)  # 7b wasn't installed by localforge here
-    assert ollama.pulled == ["qwen3-coder:30b"] and ollama.deleted == []
+    cli_module.upgrade(yes=True)  # 7b wasn't installed by localforge here, but the upgrade replaces it
+    assert ollama.pulled == ["qwen3-coder:30b"] and ollama.deleted == ["qwen2.5-coder:7b"]
+    assert upgrades.replacement_for("qwen2.5-coder:7b") == "qwen3-coder:30b"
 
 
 # --- nothing is lost in the handover ----------------------------------------------
@@ -345,9 +352,17 @@ def test_every_suggested_model_is_used_afterwards_across_machines():
                 assert u.why
 
 
-def test_a_role_the_user_pinned_is_never_upgraded_and_its_model_never_removed():
-    p = upgrades.plan(_mac32(), {"qwen2.5-coder:7b": 5 * GB}, managed_names={"qwen2.5-coder:7b"}, pinned={"coding": "qwen2.5-coder:7b"})
-    assert not p.upgrades and "qwen2.5-coder:7b" not in p.remove and p.skipped == ["coding"]
+def test_a_role_the_user_pinned_is_upgraded_too_and_moved_to_the_new_model():
+    # asked for: "if any project is using it, force remove it, and on the next run replace it"
+    p = upgrades.plan(_mac32(), {"qwen2.5-coder:7b": 5 * GB}, managed_names=set(), pinned={"coding": "qwen2.5-coder:7b"})
+    up = next(u for u in p.upgrades if "coding" in u.repin)
+    assert up.olds == ["qwen2.5-coder:7b"] and up.new.quality_tier > 1
+    assert "qwen2.5-coder:7b" in p.remove and p.skipped == []
+
+
+def test_a_role_on_a_paid_model_is_skipped():
+    p = upgrades.plan(_mac32(), {"qwen2.5-coder:7b": 5 * GB}, managed_names=set(), pinned={"coding": None})
+    assert p.skipped == ["coding"] and all("coding" not in u.modalities for u in p.upgrades)
 
 
 def test_a_paid_role_isnt_upgraded():

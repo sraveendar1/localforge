@@ -1052,6 +1052,7 @@ class StdioServer:
             if self.trusted:
                 # Only now may this folder's saved models apply (see project_models.py).
                 self._adopt_project_models()
+                self._announce_replacements()
                 self.emit("settings", auto_approve=self.auto_approve, model=self.frontier_model, busy=self.busy, stream_output=self.stream_output)
                 self._emit_advanced_model()
             # "No" ends the session, same as the terminal prompt.
@@ -1818,7 +1819,7 @@ class StdioServer:
                 self.emit("system_text", text=ollama)
             return
         payload = {
-            "upgrades": [{"old": u.old, "new": u.new.name, "modalities": u.modalities, "disk_gb": u.new.disk_gb, "why": u.why} for u in plan.upgrades],
+            "upgrades": [{"old": u.old, "new": u.new.name, "modalities": u.modalities, "disk_gb": u.new.disk_gb, "why": u.why, "repin": u.repin} for u in plan.upgrades],
             "skipped": plan.skipped,
             "remove": plan.remove, "unused_own": plan.unused_own,
             "download_gb": plan.download_gb, "freed_gb": plan.freed_gb, "blocked": plan.blocked, "empty": plan.empty,
@@ -1862,6 +1863,7 @@ class StdioServer:
             for upgrade in plan.upgrades:
                 if not self._pull_model(upgrade.new.name, None, ctx="upgrade"):
                     return self.emit("upgrade_result", ok=False, message=f"Upgrade stopped: {upgrade.new.name} couldn't be downloaded. Nothing was removed; your current models still work.")
+                upgrades.adopt(upgrade)  # chosen roles move to the new model; other projects switch on their next open
                 done.append(f"{', '.join(upgrade.modalities)} now uses {upgrade.new.name} (was {upgrade.old}) from the next task")
             removed, kept = [], []
             keep = upgrades.local_orchestrator()  # checked now: /model may have changed it during a long download
@@ -1944,7 +1946,7 @@ class StdioServer:
         message = f"{name} is now the {'Decision' if modality == 'decision' else modality} model, from the next task."
         old = self._normalize_model_name(replace) if replace else None
         if old and old != name:
-            message += " " + self._remove_replaced(old, modality, delete_old)
+            message += " " + self._remove_replaced(old, modality, delete_old, new=name)
         self._emit_setup_status()
         self._emit_advanced_model()
         self.emit("research_adopted", model=name, ok=True, message=message)
@@ -2029,7 +2031,7 @@ class StdioServer:
         after = f" {', '.join(auto).capitalize()} will use another installed model from the next task." if auto else ""
         done(True, f"Removed {name}, freeing ~{row['size_gb']:g} GB.{after}")
 
-    def _remove_replaced(self, old: str, modality: str, allowed: bool) -> str:
+    def _remove_replaced(self, old: str, modality: str, allowed: bool, new: str = "") -> str:
         """Delete the model that was replaced, unless it is still needed. Returns what happened."""
         from localforge import catalog, upgrades
 
@@ -2046,22 +2048,24 @@ class StdioServer:
             return f"{old} stays (couldn't ask Ollama what is installed)."
         if old not in on_disk:
             return ""
-        # Still needed if another role uses it: pinned there, or it is what 'auto' picks there.
-        others = [m for m in delegate_target.MODALITIES if m != modality]
-        recs = catalog.recommendations(detect_hardware(), installed=set(on_disk) - {old})
-        for other in others:
-            target = delegate_target.get(other)
-            uses = target.model if target.kind == "ollama" else (recs.get(other).name if recs.get(other) else None)
-            if target.kind == "auto":
-                uses = None  # with `old` gone, auto picks something else; only a pin keeps it
-            if uses == old:
-                return f"{old} stays because the {other} role still uses it."
+        # Another role pinned to it moves to the new model too (asked for: replace it everywhere, and
+        # projects still naming it switch on their next open); a role on 'auto' picks again by itself.
+        new = new or (delegate_target.get(modality).model if delegate_target.get(modality).kind == "ollama" else None)
+        moved = []
+        if new:
+            for other in delegate_target.MODALITIES:
+                target = delegate_target.get(other)
+                if other != modality and target.kind == "ollama" and target.model == old:
+                    delegate_target.set_target(other, delegate_target.DelegateTarget(kind="ollama", model=new))
+                    moved.append(other)
+            upgrades.record_replacement(old, new)
         try:
             ollama.delete(old)
         except Exception as exc:  # noqa: BLE001
             return f"Couldn't remove {old}: {exc}"
         upgrades.unmark(old)
-        return f"Removed {old}, freeing ~{on_disk[old] / 1e9:.1f} GB."
+        also = f" {', '.join(moved).capitalize()} moved to {new} too." if moved else ""
+        return f"Removed {old}, freeing ~{on_disk[old] / 1e9:.1f} GB.{also}"
 
     def handle_upgrade_command(self, arg: str = "") -> None:
         if arg.strip().lower() in ("research", "online", "web"):
@@ -2091,6 +2095,14 @@ class StdioServer:
             if model:
                 self.frontier_model = model
                 self.cli_provider = cli._cli_provider_for(model, explicit=False)
+
+    def _announce_replacements(self) -> None:
+        """Say which models this project was switched to because an upgrade replaced the old ones."""
+        changes = list(project_models.last_replacements)
+        project_models.last_replacements = []
+        if changes:
+            lines = "; ".join(f"{role}: {old} → {new}" for role, old, new in changes)
+            self.emit("system_text", text=f"An upgrade replaced models this project used, so it now uses the newer ones ({lines}).")
 
     def _emit_advanced_model(self) -> None:
         self.emit("advanced_model", targets=_advanced_model_snapshot(), source=project_models.source())
@@ -2305,6 +2317,8 @@ class StdioServer:
         self.emit("ready", version=__version__, root=str(self.root), model=self.frontier_model, auto_approve=self.auto_approve, scratchpad=str(self.scratch_root), stream_output=self.stream_output, plan_first=self.plan_first)
         if not self.trusted:
             self.emit("trust_required", folder=str(self.root))
+        else:
+            self._announce_replacements()
         try:
             for line in self.inp:
                 line = line.strip()

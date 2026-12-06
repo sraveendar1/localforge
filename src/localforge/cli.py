@@ -2217,6 +2217,7 @@ def _apply_upgrade(plan: upgrades.Plan, ollama: OllamaBackend, wait_for_idle: bo
             console.print(f"[warning]![/warning] Upgrade stopped: couldn't download {escape(name)} ({escape(str(exc))}). Nothing was removed.")
             return False
         upgrades.mark_managed(name)
+        upgrades.adopt(upgrade)
         console.print(
             f"[success]✓[/success] {escape(', '.join(upgrade.modalities))} now uses {escape(name)} (was {escape(upgrade.old)}) "
             "from the next task. Memory and the conversation carry over; they're kept per project, not per model."

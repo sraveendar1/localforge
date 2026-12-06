@@ -124,13 +124,15 @@ def test_the_replaced_model_stays_unless_the_user_said_to_remove_it(tmp_path, fa
     assert fake["deleted"] == [] and "left installed" in _events(out, "research_adopted")[-1]["message"]
 
 
-def test_the_replaced_model_stays_while_another_role_pins_it(tmp_path, fake, monkeypatch):
-    from localforge import delegate_target as dt
+def test_another_role_pinned_to_the_replaced_model_moves_to_the_new_one(tmp_path, fake, monkeypatch):
+    from localforge import delegate_target as dt, upgrades
 
-    monkeypatch.setattr(dt, "get", lambda m: dt.DelegateTarget(kind="ollama", model="qwen2.5-coder:7b") if m == "docs" else dt.AUTO)
+    monkeypatch.setenv(dt.TARGET_ENV_VARS["docs"], "ollama:qwen2.5-coder:7b")
     server, out = _server(tmp_path, "{}")
     server._adopt_researched("qwen3-coder:30b", "coding", "qwen2.5-coder:7b", True)
-    assert fake["deleted"] == [] and "docs role still uses it" in _events(out, "research_adopted")[-1]["message"]
+    assert fake["deleted"] == ["qwen2.5-coder:7b"]
+    assert dt.get("docs").model == "qwen3-coder:30b" and "Docs moved to qwen3-coder:30b" in _events(out, "research_adopted")[-1]["message"]
+    assert upgrades.replacement_for("qwen2.5-coder:7b") == "qwen3-coder:30b"
 
 
 def test_a_failed_download_adopts_nothing_and_removes_nothing(tmp_path, fake, monkeypatch):

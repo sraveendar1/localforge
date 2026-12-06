@@ -82,10 +82,11 @@ def test_a_failed_download_removes_nothing(tmp_path, fake):
     assert not result["ok"] and "Nothing was removed" in result["message"]
 
 
-def test_a_model_the_user_installed_themselves_is_never_removed(tmp_path, fake):
-    server, out = _server(tmp_path)  # not marked as managed
+def test_the_replaced_model_is_removed_even_if_the_user_installed_it(tmp_path, fake):
+    server, out = _server(tmp_path)  # not marked as managed: the upgrade replaces it, so it goes
     server._upgrade_apply()
-    assert fake["deleted"] == []
+    assert fake["deleted"] == ["qwen2.5-coder:7b"]
+    assert upgrades.replacement_for("qwen2.5-coder:7b") == fake["pulled"][0]
 
 
 def test_removal_waits_while_a_task_is_running(tmp_path, fake, monkeypatch):

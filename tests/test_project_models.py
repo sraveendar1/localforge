@@ -262,3 +262,76 @@ def test_desktop_delegate_change_updates_the_file_and_the_event_says_project(tmp
     server.handle({"type": "set_delegate_target", "modality": "coding", "target": "qwen2.5-coder:7b"})
     assert _events(out, "advanced_model")[-1]["source"] == "project"
     assert project_models.load(folder)["delegates"]["coding"] == "ollama:qwen2.5-coder:7b"
+
+
+# --- a model an upgrade replaced is swapped in other projects on their next open ---------------
+
+def _models_file(root, data):
+    import json
+    folder = root / ".localforge"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "models.json").write_text(json.dumps(data))
+
+
+def test_a_project_still_naming_a_replaced_model_switches_on_open(tmp_path, monkeypatch):
+    import json
+    from localforge import delegate_target, project_models, upgrades
+    other = tmp_path / "other-project"
+    _models_file(other, {"orchestrator": {"model": "ollama/gemma3:12b", "auth_method": "local", "provider": "local"},
+                         "decision": "gemma3:12b",
+                         "delegates": {"coding": "ollama:qwen2.5-coder:7b", "docs": "auto", "general": "auto", "image": "auto", "video": "auto"}})
+    upgrades.record_replacement("qwen2.5-coder:7b", "qwen2.5-coder:14b")
+    upgrades.record_replacement("gemma3:12b", "gemma3:27b")
+    project_models.activate(other)
+    assert delegate_target.get("coding").model == "qwen2.5-coder:14b"
+    assert os.environ[config.DECISION_MODEL_ENV_VAR] == "gemma3:27b"
+    assert os.environ[config.FRONTIER_MODEL_ENV_VAR] == "ollama/gemma3:27b"
+    saved = json.loads((other / ".localforge" / "models.json").read_text())
+    assert saved["delegates"]["coding"] == "ollama:qwen2.5-coder:14b" and saved["decision"] == "gemma3:27b"
+    assert {(r, o, n) for r, o, n in project_models.last_replacements} == {
+        ("coding", "qwen2.5-coder:7b", "qwen2.5-coder:14b"), ("decision", "gemma3:12b", "gemma3:27b"), ("planner", "gemma3:12b", "gemma3:27b")}
+
+
+def test_a_chain_of_replacements_resolves_to_the_newest(tmp_path):
+    from localforge import upgrades
+    upgrades.record_replacement("a:1b", "b:7b")
+    upgrades.record_replacement("b:7b", "c:14b")
+    assert upgrades.replacement_for("a:1b") == "c:14b" and upgrades.replacement_for("b:7b") == "c:14b"
+    upgrades.record_replacement("c:14b", "a:1b")  # going back never loops
+    assert upgrades.replacement_for("c:14b") == "a:1b" and upgrades.replacement_for("a:1b") is None
+
+
+def test_a_project_on_automatic_models_is_left_alone(tmp_path):
+    import json
+    from localforge import project_models, upgrades
+    _models_file(tmp_path, {"delegates": {"coding": "auto", "docs": "auto", "general": "auto", "image": "auto", "video": "auto"}})
+    before = (tmp_path / ".localforge" / "models.json").read_text()
+    upgrades.record_replacement("qwen2.5-coder:7b", "qwen2.5-coder:14b")
+    project_models.activate(tmp_path)
+    assert project_models.last_replacements == [] and (tmp_path / ".localforge" / "models.json").read_text() == before
+
+
+def test_defaults_naming_a_replaced_model_are_updated_too(tmp_path, monkeypatch):
+    from localforge import delegate_target, project_models, upgrades
+    monkeypatch.setenv(delegate_target.TARGET_ENV_VARS["docs"], "ollama:llama3.1:8b")
+    upgrades.record_replacement("llama3.1:8b", "mistral-nemo:12b")
+    project_models.activate(tmp_path)  # no models.json here: the choice came from the defaults
+    assert delegate_target.get("docs").model == "mistral-nemo:12b"
+    assert "mistral-nemo:12b" in config.CONFIG_FILE.read_text()
+
+
+def test_the_app_says_which_models_were_switched(tmp_path):
+    import io
+    import json as _json
+    from localforge import project_models, trust
+    from localforge.orchestrator import Conversation
+    from localforge.serve import StdioServer
+    project_models.last_replacements = [("coding", "qwen2.5-coder:7b", "qwen2.5-coder:14b")]
+    out = io.StringIO()
+    (tmp_path / "scratch").mkdir()
+    trust.trust(tmp_path)
+    server = StdioServer(tmp_path, "claude-opus-5", None, inp=io.StringIO(""), out=out, run_fn=lambda *a, **k: None, scratch_root=tmp_path / "scratch", conversation=Conversation())
+    server.serve_forever()  # announced right after "ready", once the window can show it
+    texts = [e["text"] for e in map(_json.loads, out.getvalue().splitlines()) if e["type"] == "system_text"]
+    assert any("coding: qwen2.5-coder:7b → qwen2.5-coder:14b" in t for t in texts)
+    assert project_models.last_replacements == []

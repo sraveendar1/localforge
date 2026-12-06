@@ -34,6 +34,7 @@ from localforge import config, memory
 FILE_NAME = "models.json"
 
 _active_root: Path | None = None  # the project whose file applies (and gets written) in this process
+last_replacements: list[tuple[str, str, str]] = []  # (role, old model, new model) swapped at the last activate
 
 
 def path(root: Path) -> Path:
@@ -82,13 +83,46 @@ def activate(root: Path) -> bool:
     """Make `root` this process's project: apply its saved models over the
     defaults (True if it had any), and send later changes to its file. Call
     only for a trusted folder."""
-    global _active_root
+    global _active_root, last_replacements
     _active_root = Path(root).resolve()
     data = load(_active_root)
-    if data is None:
-        return False
-    os.environ.update(_env_updates(data))
-    return True
+    if data is not None:
+        os.environ.update(_env_updates(data))
+    last_replacements = last_replacements + _swap_replaced_models(has_file=data is not None)  # kept until announced
+    return data is not None
+
+
+def _swap_replaced_models(has_file: bool) -> list[tuple[str, str, str]]:
+    """Models an upgrade replaced (and removed) are swapped for their replacement: a role pinned to
+    one, the Decision model, or a local planner. The change is saved where the choice came from (the
+    project's file, or the defaults) so it sticks. Returns what changed, for the app to say so."""
+    from localforge import delegate_target, upgrades
+
+    changes: list[tuple[str, str, str]] = []
+    updates: dict[str, str] = {}
+    if not upgrades.replacements():
+        return changes
+    for modality, env in delegate_target.TARGET_ENV_VARS.items():
+        target = delegate_target.get(modality)
+        new = upgrades.replacement_for(target.model) if target.kind == "ollama" and target.model else None
+        if new:
+            updates[env] = delegate_target.render(delegate_target.DelegateTarget(kind="ollama", model=new))
+            changes.append((modality, target.model, new))
+    decision = (os.environ.get(config.DECISION_MODEL_ENV_VAR) or "").strip()
+    new = upgrades.replacement_for(decision) if decision and decision != "auto" else None
+    if new:
+        updates[config.DECISION_MODEL_ENV_VAR] = new
+        changes.append(("decision", decision, new))
+    planner = os.environ.get(config.FRONTIER_MODEL_ENV_VAR) or ""
+    for prefix in ("ollama/", "ollama_chat/"):
+        if planner.startswith(prefix):
+            new = upgrades.replacement_for(planner[len(prefix):])
+            if new:
+                updates[config.FRONTIER_MODEL_ENV_VAR] = prefix + new
+                changes.append(("planner", planner[len(prefix):], new))
+    if updates:
+        save(updates, scope="project" if has_file else "global")
+    return changes
 
 
 def deactivate() -> None:
