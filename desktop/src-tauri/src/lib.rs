@@ -345,6 +345,69 @@ fn handle_second_launch(app: &AppHandle, argv: Vec<String>) {
     });
 }
 
+/// The app's menu bar. File holds what used to crowd the window: opening projects, Connectors and LLM
+/// upgrades. A menu click is sent to the focused window as `localforge-menu` (the page opens the dialog);
+/// Edit keeps copy/paste working, which a custom menu would otherwise drop on macOS.
+#[cfg(desktop)]
+fn build_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu<R>> {
+    use tauri::menu::{Menu, MenuItemBuilder, SubmenuBuilder};
+
+    let open_folder = MenuItemBuilder::with_id("open_folder", "Open Folder…").accelerator("CmdOrCtrl+O").build(app)?;
+    let new_window = MenuItemBuilder::with_id("new_window", "New Window").accelerator("CmdOrCtrl+Shift+N").build(app)?;
+    let connectors = MenuItemBuilder::with_id("connectors", "Connectors…").build(app)?;
+    let upgrades = MenuItemBuilder::with_id("llm_upgrades", "LLM Upgrades…").build(app)?;
+    let file = SubmenuBuilder::new(app, "File")
+        .item(&open_folder)
+        .item(&new_window)
+        .separator()
+        .item(&connectors)
+        .item(&upgrades)
+        .separator()
+        .close_window()
+        .build()?;
+    let edit = SubmenuBuilder::new(app, "Edit")
+        .undo()
+        .redo()
+        .separator()
+        .cut()
+        .copy()
+        .paste()
+        .select_all()
+        .build()?;
+    let window = SubmenuBuilder::new(app, "Window").minimize().maximize().build()?;
+    if cfg!(target_os = "macos") {
+        // macOS puts the app's own menu first (About, Hide, Quit); elsewhere Close sits in File.
+        let app_menu = SubmenuBuilder::new(app, "LocalForge")
+            .about(None)
+            .separator()
+            .services()
+            .separator()
+            .hide()
+            .hide_others()
+            .show_all()
+            .separator()
+            .quit()
+            .build()?;
+        Menu::with_items(app, &[&app_menu, &file, &edit, &window])
+    } else {
+        Menu::with_items(app, &[&file, &edit, &window])
+    }
+}
+
+/// Hand a menu click to the window the user is looking at (else the first one).
+#[cfg(desktop)]
+fn forward_menu_event<R: tauri::Runtime>(app: &AppHandle<R>, id: &str) {
+    let windows = app.webview_windows();
+    let target = windows
+        .values()
+        .find(|w| w.is_focused().unwrap_or(false))
+        .or_else(|| windows.get(MAIN_LABEL))
+        .or_else(|| windows.values().next());
+    if let Some(window) = target {
+        let _ = app.emit_to(window.label(), "localforge-menu", id.to_string());
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let initial_folder = folder_from_args(&std::env::args().collect::<Vec<_>>());
@@ -356,6 +419,9 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
             handle_second_launch(app, argv);
         }));
+        builder = builder
+            .menu(|app| build_menu(app))
+            .on_menu_event(|app, event| forward_menu_event(app, event.id().as_ref()));
     }
     builder
         .plugin(tauri_plugin_opener::init())

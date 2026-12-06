@@ -92,7 +92,8 @@ export type DecisionState = { model: string; installed: boolean; result: { ok: b
 // Whether a better open-weight model fits this machine (the `/upgrade` check), and how an upgrade ended.
 export type UpgradePlan = {
   ok: boolean; message?: string;
-  upgrades: { old: string; new: string; modalities: string[]; disk_gb: number }[];
+  upgrades: { old: string; new: string; modalities: string[]; disk_gb: number; why?: string }[];
+  skipped?: string[];
   remove: string[]; unused_own: string[]; download_gb: number; freed_gb: number; blocked: string | null; empty: boolean;
 };
 export type Suggestion = { name: string; modality: string; why: string; size_gb: number; replaces: string | null; replaces_managed: boolean };

@@ -2126,7 +2126,7 @@ def _upgrade_plan() -> tuple[upgrades.Plan, OllamaBackend] | None:
         on_disk = {m["name"]: int(m.get("size") or 0) for m in ollama.list_installed()}
     except Exception:  # noqa: BLE001 - no Ollama, nothing to upgrade
         return None
-    return upgrades.plan(detect_hardware(), on_disk, keep=upgrades.local_orchestrator()), ollama
+    return upgrades.plan(detect_hardware(), on_disk, keep=upgrades.local_orchestrator(), pinned=upgrades.pinned_roles()), ollama
 
 
 def _print_upgrade_plan(plan: upgrades.Plan) -> None:

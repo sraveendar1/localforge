@@ -1440,8 +1440,9 @@ class StdioServer:
                 self.emit("system_text", text=_usage_text(previous, total))
 
     def handle_catalog_command(self, cmd: str, say: bool = False):
-        if cmd == "/models":
+        if cmd == "/models":  # best fit for this machine, and what is on disk: one command for both
             self.emit("models", models=_models())
+            self.emit("installed", models=_installed())
         elif cmd == "/installed":
             self.emit("installed", models=_installed())
         elif cmd == "/catalog":
@@ -1798,7 +1799,7 @@ class StdioServer:
             on_disk = {m["name"]: int(m.get("size") or 0) for m in ollama.list_installed()}
         except Exception as exc:  # noqa: BLE001
             return None, f"Couldn't ask Ollama what is installed ({exc})."
-        return upgrades.plan(detect_hardware(), on_disk, keep=upgrades.local_orchestrator()), ollama
+        return upgrades.plan(detect_hardware(), on_disk, keep=upgrades.local_orchestrator(), pinned=upgrades.pinned_roles()), ollama
 
     def _upgrade_check(self, say: bool = False) -> None:
         """Is there a better open-weight model that fits this machine? Compares what is installed
@@ -1811,7 +1812,8 @@ class StdioServer:
                 self.emit("system_text", text=ollama)
             return
         payload = {
-            "upgrades": [{"old": u.old, "new": u.new.name, "modalities": u.modalities, "disk_gb": u.new.disk_gb} for u in plan.upgrades],
+            "upgrades": [{"old": u.old, "new": u.new.name, "modalities": u.modalities, "disk_gb": u.new.disk_gb, "why": u.why} for u in plan.upgrades],
+            "skipped": plan.skipped,
             "remove": plan.remove, "unused_own": plan.unused_own,
             "download_gb": plan.download_gb, "freed_gb": plan.freed_gb, "blocked": plan.blocked, "empty": plan.empty,
         }
@@ -2129,6 +2131,10 @@ class StdioServer:
             return self.emit("system_text", text="GitHub is connected but not switched on for this project. Click **Connectors** in the top bar and tick “Use in this project”, then ask again.")
         threading.Thread(target=self._connector_upload, args=(arg.strip(), False), daemon=True).start()
 
+    # Still answer when typed (old habits, scripts), but left off /help and the menu: each one duplicates
+    # a button or another command (Auto-approve, Change models…, the Plan/Queue panels, /doctor, /models).
+    HIDDEN_COMMANDS = ("/installed", "/catalog", "/scan", "/auto", "/run", "/summary", "/why", "/stream", "/advanced-model")
+
     def handle_help_command(self, arg: str = "") -> None:
         commands = [
             {"name": "/memory", "description": "Show or clear this folder's memory"},
@@ -2137,24 +2143,15 @@ class StdioServer:
             {"name": "/stop", "description": "Stop the running task"},
             {"name": "/clear, /new", "description": "Start a new session"},
             {"name": "/usage", "description": "Show token usage for the last task and this session"},
-            {"name": "/models", "description": "Show best-fit local model per modality"},
-            {"name": "/installed", "description": "Show installed models"},
-            {"name": "/catalog", "description": "Show full model catalog"},
+            {"name": "/models", "description": "Show the best-fit local model per task type, and what is installed"},
             {"name": "/doctor", "description": "Check everything's configured correctly"},
-            {"name": "/scan", "description": "Show detected hardware"},
             {"name": "/model <id>", "description": "Show or switch the orchestrator model"},
-            {"name": "/advanced-model <type> <model|auto>", "description": "Show or set the model for coding, docs, general or image"},
             {"name": "/push [message]", "description": "Commit every change and push the current branch to GitHub (needs the GitHub connector on for this project); typing “commit and push” does the same"},
             {"name": "/upgrade [now|research]", "description": "Check for better open-weight models that fit this machine; `/upgrade now` replaces them, `/upgrade research` searches the web for newer ones"},
             {"name": "/budget <provider> <$|off>", "description": "Show or set a monthly limit for paid image generation"},
-            {"name": "/auto on|off", "description": "Approve file changes and commands without asking"},
-            {"name": "/run <task>", "description": "Work on a task in this folder"},
             {"name": "/help", "description": "Show this list of commands"},
             {"name": "/compact", "description": "Compact the conversation history"},
-            {"name": "/summary", "description": "Show the session summary"},
             {"name": "/tell <note>", "description": "Append a note for the running task"},
-            {"name": "/why", "description": "Explain the pending approval request"},
-            {"name": "/stream [on|off]", "description": "Toggle stream output on or off"},
             {"name": "/plan on|off", "description": "Propose a plan to approve before anything is built (on by default)"},
         ]
         self.emit("command_help", commands=commands)

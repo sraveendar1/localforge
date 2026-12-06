@@ -192,11 +192,14 @@ export function UpgradeCard({
       {plan?.ok && !plan.empty && (
         <ul className="mt-1 space-y-0.5 text-[11px] text-mx-mid" data-testid="upgrade-plan">
           {plan.upgrades.map(u => (
-            <li key={u.new}>{u.modalities.join(", ")}: {u.old} → <span className="text-mx-bright">{u.new}</span> (~{u.disk_gb} GB)</li>
+            <li key={u.new}>{u.modalities.join(", ")}: {u.old} → <span className="text-mx-bright">{u.new}</span> (~{u.disk_gb} GB){u.why && <div className="pl-3 text-mx-muted" data-testid="upgrade-why">{u.why}</div>}</li>
           ))}
           {plan.remove.map(n => <li key={n} className="text-mx-muted">then remove {n}</li>)}
           {plan.freed_gb > 0 && <li className="text-mx-muted">frees ~{plan.freed_gb} GB afterwards</li>}
         </ul>
+      )}
+      {plan?.ok && (plan.skipped ?? []).length > 0 && (
+        <div className="mt-1 text-[11px] text-mx-muted" data-testid="upgrade-skipped">Not checked, because you chose their model yourself: {(plan.skipped ?? []).join(", ")}.</div>
       )}
       {plan?.ok && plan.unused_own.length > 0 && (
         <div className="mt-1 text-[11px] text-mx-muted">Not installed by LocalForge, so left alone: {plan.unused_own.join(", ")}</div>

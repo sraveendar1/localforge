@@ -312,3 +312,51 @@ def test_memory_and_the_conversation_carry_over_to_the_upgraded_model(tmp_path, 
     assert "Build the status bar (done by the old model)" in last  # session memory
     assert "The user wants tabs, not spaces." in last  # remembered facts
     assert "first task" in last  # the earlier conversation
+
+
+# --- the plan is checked by simulation, and respects what the user chose ------------------------
+
+def _mac32():
+    return _mac(32, 273)
+
+
+def test_a_download_is_only_suggested_if_the_app_would_really_use_it():
+    # devstral (installed) wins every role at run time, so downloading qwen2.5-coder:14b for "general"
+    # would have been 9 GB nobody uses -- and the plan used to suggest it and delete qwen2.5:7b.
+    p = _plan(_mac32(), ["devstral-small-2:24b", "qwen2.5:7b"])
+    assert all(u.new.name != "qwen2.5-coder:14b" for u in p.upgrades)
+    after = {"devstral-small-2:24b", "qwen2.5:7b"} | {u.new.name for u in p.upgrades}
+    picks = {m: e.name for m, e in __import__("localforge.catalog", fromlist=["x"]).recommendations(_mac32(), installed=after).items() if e}
+    for u in p.upgrades:
+        assert all(picks[m] == u.new.name for m in u.modalities)
+
+
+def test_every_suggested_model_is_used_afterwards_across_machines():
+    import itertools
+    from localforge.catalog import load_catalog, recommendations
+    names = sorted({e.name for e in load_catalog() if e.runtime == "ollama" and e.modality in upgrades.TEXT_MODALITIES})
+    for hw in (_mac(16, 120), _mac(18, 150), _mac(32, 273), _mac(48, 273), _mac(64, 400)):
+        for combo in itertools.chain.from_iterable(itertools.combinations(names, k) for k in (1, 2)):
+            p = _plan(hw, list(combo))
+            after = set(combo) | {u.new.name for u in p.upgrades}
+            picks = recommendations(hw, installed=after)
+            for u in p.upgrades:
+                assert u.modalities and all(picks[m].name == u.new.name for m in u.modalities), (hw.ram_gb, combo, u)
+                assert u.why
+
+
+def test_a_role_the_user_pinned_is_never_upgraded_and_its_model_never_removed():
+    p = upgrades.plan(_mac32(), {"qwen2.5-coder:7b": 5 * GB}, managed_names={"qwen2.5-coder:7b"}, pinned={"coding": "qwen2.5-coder:7b"})
+    assert not p.upgrades and "qwen2.5-coder:7b" not in p.remove and p.skipped == ["coding"]
+
+
+def test_a_paid_role_isnt_upgraded():
+    # coding is done by a paid model: a 18 GB local coder would never be used for it
+    p = upgrades.plan(M4_PRO_48, {"qwen2.5-coder:7b": 5 * GB}, managed_names={"qwen2.5-coder:7b"}, pinned={"coding": None})
+    assert all("coding" not in u.modalities for u in p.upgrades)
+
+
+def test_the_pinned_decision_model_is_kept(monkeypatch):
+    from localforge import config
+    monkeypatch.setenv(config.DECISION_MODEL_ENV_VAR, "atla/selene-mini")
+    assert "atla/selene-mini" in upgrades.local_orchestrator()

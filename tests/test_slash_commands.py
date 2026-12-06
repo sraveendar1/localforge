@@ -132,3 +132,21 @@ def test_help_lists_every_command_in_the_menu():
     helped = " ".join(c["name"] for c in captured[0][1]["commands"])
     missing = [m for m in menu if m not in helped]
     assert not missing, f"/help leaves out: {missing}"
+
+
+def test_trimmed_commands_are_off_the_menu_and_help_but_still_answer():
+    import re
+    from pathlib import Path
+
+    menu = set(re.findall(r'name: "(/[a-z-]+)"', (Path(__file__).parents[1] / "desktop/src/SlashMenu.tsx").read_text()))
+    server = StdioServer.__new__(StdioServer)
+    captured = []
+    server.emit = lambda kind, **f: captured.append((kind, f))
+    server.handle_help_command()
+    helped = {c["name"].split()[0].rstrip(",") for c in captured[0][1]["commands"]}
+    for cmd in StdioServer.HIDDEN_COMMANDS:
+        assert cmd not in menu and cmd not in helped
+    assert len(menu) <= 16
+    source = (Path(__file__).parents[1] / "src/localforge/serve.py").read_text()
+    for cmd in StdioServer.HIDDEN_COMMANDS:  # each still has its handler, so typing it isn't an error
+        assert f'"{cmd}"' in source.split("HIDDEN_COMMANDS")[0]

@@ -28,7 +28,7 @@ import type { ChatState } from "./state";
 import { SignInBanner } from "./SignInBanner";
 import { SessionHelp } from "./SessionHelp";
 import { ActiveConnectors, ConnectorsDialog } from "./Connectors";
-import { UpgradesDialog, upgradeAvailable } from "./UpgradesDialog";
+import { UpgradesDialog } from "./UpgradesDialog";
 import { PushReview } from "./PushReview";
 import "./App.css";
 
@@ -76,9 +76,25 @@ function App() {
         setNotice(text);
         setChat(s => applyEvent(s, { type: "system_text", text }));
       }),
+      // File menu (the app's menu bar): handled by whatever this window's page currently is.
+      win.listen<string>("localforge-menu", e => menuRef.current(String(e.payload ?? ""))),
     ];
     return () => { ps.forEach(p => p.then(f => f())); };
   }, []);
+
+  // What File menu items do. A ref, so the listener above always calls the current version.
+  const menuRef = useRef<(id: string) => void>(() => {});
+  menuRef.current = (id: string) => {
+    const needsProject = id === "connectors" || id === "llm_upgrades";
+    if (needsProject && !(chat.connected && !chat.trustRequired)) {
+      setNotice(folder ? "Wait for LocalForge to finish starting, then try again." : "Open a project folder first (File → Open Folder…).");
+      return;
+    }
+    if (id === "open_folder") openFolder();
+    else if (id === "new_window") invoke("new_window").catch(err => setNotice(String(err)));
+    else if (id === "connectors") setConnectorsOpen(true);
+    else if (id === "llm_upgrades") setUpgradesOpen(true);
+  };
 
   // Closing a window with a task still running asks first; closing it stops only its own backend.
   const runningRef = useRef(false);
@@ -342,9 +358,6 @@ function App() {
         <label className="flex items-center gap-1 text-sm"><input type="checkbox" checked={chat.autoApprove} disabled={!chat.connected} onChange={e => send({ type: "set_auto", enabled: e.target.checked })} />Auto-approve</label>
         <button className="rounded-sm border border-mx-dim bg-mx-panel2 px-3 py-1 text-sm text-mx-green hover:border-mx-mid hover:text-mx-bright disabled:opacity-50" data-testid="connectors-button" disabled={!chat.connected || !!chat.trustRequired} title="Connect GitHub and other services to this project" onClick={() => setConnectorsOpen(true)}>
           Connectors
-        </button>
-        <button className="rounded-sm border border-mx-dim bg-mx-panel2 px-3 py-1 text-sm text-mx-green hover:border-mx-mid hover:text-mx-bright disabled:opacity-50" data-testid="upgrades-button" disabled={!chat.connected || !!chat.trustRequired} title={upgradeAvailable(chat.upgrade) ? "A better local model is available" : "Check for newer local models"} onClick={() => setUpgradesOpen(true)}>
-          Model upgrades{upgradeAvailable(chat.upgrade) && <span className="ml-1 text-mx-amber" aria-label="available">•</span>}
         </button>
         <button className="rounded-sm border border-mx-dim bg-mx-panel2 px-3 py-1 text-sm text-mx-green hover:border-mx-mid hover:text-mx-bright" onClick={openFolder}>Open folder…</button>
         <button className="rounded-sm border border-mx-dim bg-mx-panel2 px-3 py-1 text-sm text-mx-green hover:border-mx-mid hover:text-mx-bright" title="Open another project in its own window" data-testid="new-window" onClick={() => invoke("new_window").catch(err => setNotice(String(err)))}>New window</button>
