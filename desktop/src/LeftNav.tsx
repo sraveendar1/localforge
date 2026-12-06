@@ -30,6 +30,7 @@ export function LeftNav({
   onDecision,
   pulls,
   onUpgrade,
+  banner,
   layout,
 }: {
   open: boolean;
@@ -51,6 +52,7 @@ export function LeftNav({
   localModels?: string[];
   onDecision?: (action: "set" | "download", model: string) => void;
   pulls?: { [model: string]: PullState };
+  banner?: React.ReactNode;  // e.g. the sign-in-expired prompt, above the models
   onUpgrade?: (action: "check" | "apply" | "research" | "adopt", extra?: { [key: string]: unknown }) => void;
   layout: PanelLayout;
 }) {
@@ -114,6 +116,7 @@ export function LeftNav({
             </button>
           </Curtain>
           <Curtain title="Models">
+            {banner}
             <ModelsPanel
               frontier={frontier}
               targets={targets}

@@ -135,6 +135,7 @@ export type ChatState = {
   setup: SetupStatus | null;
   setupChecks: SetupChecks | null;
   setupResult: SetupResult | null;
+  signinNeeded: string;  // provider whose sign-in expired ("" = fine)
   voiceTranscript: { id: number; ok: boolean; text: string; message: string } | null;
   pulls: { [model: string]: PullState };
   wizard: WizardState;
@@ -207,6 +208,7 @@ export const initialState: ChatState = {
   setup: null,
   setupChecks: null,
   setupResult: null,
+  signinNeeded: "",
   voiceTranscript: null,
   pulls: {},
   wizard: "unknown",
@@ -487,7 +489,7 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
     case "session_reset":
       // usageHistory and configuredModels are project-level, not session-level
       // (they don't reset when the conversation does -- the folder is unchanged).
-      return { ...initialState, version: state.version, upgrade: state.upgrade, decision: state.decision, connected: state.connected, backendStartedAt: state.backendStartedAt, model: state.model, autoApprove: state.autoApprove, streamOutput: state.streamOutput, usageHistory: state.usageHistory, configuredModels: state.configuredModels, orchestratorOptions: state.orchestratorOptions, setup: state.setup, pulls: state.pulls, wizard: state.wizard, budgets: state.budgets, localModelTargets: state.localModelTargets, modelsSource: state.modelsSource };
+      return { ...initialState, version: state.version, upgrade: state.upgrade, decision: state.decision, connected: state.connected, signinNeeded: state.signinNeeded, backendStartedAt: state.backendStartedAt, model: state.model, autoApprove: state.autoApprove, streamOutput: state.streamOutput, usageHistory: state.usageHistory, configuredModels: state.configuredModels, orchestratorOptions: state.orchestratorOptions, setup: state.setup, pulls: state.pulls, wizard: state.wizard, budgets: state.budgets, localModelTargets: state.localModelTargets, modelsSource: state.modelsSource };
     case "upgrade_plan":
       return { ...state, upgrade: { ...state.upgrade, plan: { upgrades: [], remove: [], unused_own: [], download_gb: 0, freed_gb: 0, blocked: null, empty: true, ...ev, ok: !!ev.ok } } };
     case "upgrade_result":
@@ -637,6 +639,8 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
       const prev = state.pulls[name];
       return { ...state, pulls: { ...state.pulls, [name]: { ctx: String(ev.ctx ?? ""), status: "", completed: prev?.completed ?? null, total: prev?.total ?? null, done: true, ok: !!ev.ok, message: String(ev.message ?? ""), blocked: !!ev.blocked } } };
     }
+    case "signin_needed":
+      return { ...state, signinNeeded: String(ev.provider ?? "") };
     case "voice_transcript":
       return { ...state, voiceTranscript: { id: Number(ev.id ?? 0), ok: !!ev.ok, text: String(ev.text ?? ""), message: String(ev.message ?? "") } };
     case "setup_result": {

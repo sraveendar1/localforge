@@ -127,6 +127,7 @@ DEFAULT_ORCHESTRATOR_EFFORT = "medium"
 FRONTIER_CLI_AUTH: dict[str, dict] = {
     "anthropic": {
         "command": "claude",
+        "login_args": ["auth", "login"],  # opens the browser to sign in again (`claude auth login`)
         "headless_args": ["-p"],
         # Verified live: with these the model reports no tools at all and
         # each step is one Haiku turn (~$0.005). Without them `claude -p`

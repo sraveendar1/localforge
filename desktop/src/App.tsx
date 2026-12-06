@@ -26,6 +26,7 @@ import { GettingStarted } from "./GettingStarted";
 import { VoiceButton } from "./VoiceButton";
 import { addRecentFolder, loadRecentFolders } from "./recentFolders";
 import type { ChatState } from "./state";
+import { SignInBanner } from "./SignInBanner";
 import "./App.css";
 
 function App() {
@@ -99,6 +100,7 @@ function App() {
   // feedback loop -- each response triggers a re-render, which re-sends the
   // requests, which triggers more responses -- and a very plausible reason
   // the app felt slow regardless of the machine it ran on.
+  const [signingIn, setSigningIn] = useState(false);
   const send = useCallback(
     (obj: object) => invoke("send_message", { message: JSON.stringify(obj) }).catch(err => setChat(s => addError(s, String(err)))),
     []
@@ -222,6 +224,8 @@ function App() {
   // Every paid model in play and its role(s): the right-hand panels list these.
   // The chevron tabs toggle a side panel and remember the choice. Only a click is
   // remembered: with no choice yet the right panel just starts closed on a narrow window.
+  const signIn = () => { setSigningIn(true); send({ type: "relogin", provider: chat.signinNeeded }); };
+  useEffect(() => { setSigningIn(false); }, [chat.setupResult?.n]);
   const toggleLeft = () => { const next = !leftNavOpen; setLeftNavOpen(next); savePanelOpen("left", next); };
   const toggleRight = () => { const next = !rightOpen; setRightOpen(next); savePanelOpen("right", next); };
   const sideLayout = (name: "left" | "right"): PanelLayout => ({
@@ -358,6 +362,7 @@ function App() {
           decision={chat.decision}
           localModels={(chat.setup?.ollama.models ?? []).map(m => m.name)}
           onDecision={(action, model) => send(action === "set" ? { type: "set_decision_model", model } : { type: "pull_model", model, ctx: "decision", use_as: { decision: true } })}
+          banner={<SignInBanner compact provider={chat.signinNeeded} busy={signingIn} message={chat.setupResult && !chat.setupResult.ok ? chat.setupResult.message : undefined} onSignIn={signIn} />}
           pulls={chat.pulls}
           onUpgrade={(action, extra) => send(action === "check" ? { type: "upgrade_check" } : action === "apply" ? { type: "upgrade_apply" } : action === "research" ? { type: "research_models" } : { type: "research_adopt", ...extra })}
         />}
@@ -452,6 +457,7 @@ function App() {
               </button>
             </div>
           )}
+          <SignInBanner provider={chat.signinNeeded} busy={signingIn} message={chat.setupResult && !chat.setupResult.ok ? chat.setupResult.message : undefined} onSignIn={signIn} />
           <div className="flex gap-2 border-t border-mx-dim p-3">
             <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={onImageSelected} />
             <button

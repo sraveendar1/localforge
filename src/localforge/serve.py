@@ -265,10 +265,25 @@ def _suggested_local_models(hardware, sizes: dict[str, float] | None) -> list[di
     return fit[:8] + unfit[:MAX_UNFIT_SUGGESTIONS]
 
 
+_SIGNIN_EXPIRED = re.compile(
+    r"oauth|failed to authenticate|session expired|token (?:has )?expired|not logged in|please run .{0,20}login|/login|"
+    r"invalid authentication|unauthorized|\b401\b|sign.?in (?:expired|required)",
+    re.I,
+)
+
+
+def _signin_expired(exc: Exception, cli_provider: str | None) -> bool:
+    """A provider-CLI login (a subscription) that has lapsed: the fix is to sign in again, not to set anything up."""
+    return bool(cli_provider) and bool(_SIGNIN_EXPIRED.search(str(exc))) and not cli_transport.looks_like_limit(str(exc))
+
+
 def _friendly_failure(exc: Exception, model: str, cli_provider: str | None) -> tuple[str, bool]:
     """(message, is a set-up problem). A first task with no key or login used
     to end in LiteLLM's raw `AuthenticationError: Missing Anthropic API Key -
     A call is being made to anthropic but...`; say what to do instead."""
+    if _signin_expired(exc, cli_provider):
+        label = (cli_provider or "").title()
+        return f"Your {label} sign-in has expired. Click “Sign in again”, finish in the browser window that opens, then send your message again.", False
     ready, reason = _orchestrator_readiness(model, cli_provider)
     if not ready and (type(exc).__name__ == "AuthenticationError" or "api key" in str(exc).lower()):
         return f"{reason}. Use “Set up” to add an API key or sign in, then send your message again.", True
@@ -750,6 +765,8 @@ class StdioServer:
         except Exception as exc:
             message, needs_setup = _friendly_failure(exc, self.frontier_model, self.cli_provider)
             self.emit("error", message=message, detail=f"{type(exc).__name__}: {exc}", setup_needed=needs_setup)
+            if _signin_expired(exc, self.cli_provider):
+                self.emit("signin_needed", provider=self.cli_provider)
             self._emit_summary(getattr(exc, "stats", None), "failed", message)
             self._record_usage(getattr(exc, "stats", None))
             if needs_setup:
@@ -1083,6 +1100,8 @@ class StdioServer:
             ).start()
         elif message_type == "transcribe_audio":
             threading.Thread(target=self._transcribe_audio, args=(message.get("id"), str(message.get("data", "")), str(message.get("mime", ""))), daemon=True).start()
+        elif message_type == "relogin":
+            threading.Thread(target=self._relogin, args=(str(message.get("provider", "")),), daemon=True).start()
         elif message_type == "setup_use_login":
             threading.Thread(target=self._use_login, args=(str(message.get("provider", "")),), daemon=True).start()
         elif message_type == "setup_choose_orchestrator":
@@ -1430,6 +1449,36 @@ class StdioServer:
         model = (models or config.FRONTIER_MODEL_CHOICES.get(provider) or [""])[0]
         self._make_default_orchestrator(model, {config.AUTH_METHOD_ENV_VAR: config.AUTH_API_KEY, config.FRONTIER_PROVIDER_ENV_VAR: provider})
         self._setup_result(True, f"Saved your {label} key and chose {model} to plan and review your work.{note} You can change it any time in Models.")
+
+    def _relogin(self, provider: str) -> None:
+        """Sign in again with the provider's own CLI: it opens the browser, and we wait for it to finish,
+        then check the login really answers before saying it worked."""
+        import subprocess
+
+        spec = config.FRONTIER_CLI_AUTH.get(provider) if provider in _SETUP_PROVIDERS else None
+        if spec is None:
+            return self._setup_result(False, f"Unknown provider {provider!r}.")
+        if not cli_transport.available(provider):
+            return self._setup_result(False, cli_transport.requirements_message(provider))
+        args = spec.get("login_args")
+        if not args:
+            return self._setup_result(False, f"`{spec['command']}` can't open its sign-in from here: {spec['login_hint']}, then click “Sign in again” once more to check it.")
+        self.emit("system_text", text=f"Opening your browser to sign in to {provider.title()}… finish there and this window will carry on.")
+        try:
+            done = subprocess.run([spec["command"], *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
+            if done.returncode != 0:
+                tail = (done.stderr or done.stdout or "").strip().splitlines()[-1:] or ["it stopped without signing in"]
+                return self._setup_result(False, f"Sign-in didn't finish: {tail[0][:200]}. Try again.")
+        except subprocess.TimeoutExpired:
+            return self._setup_result(False, "Sign-in timed out after 5 minutes. Click “Sign in again” to retry.")
+        except OSError as exc:
+            return self._setup_result(False, f"Couldn't start `{spec['command']}`: {exc}")
+        works, why = cli_transport.probe(provider)
+        if not works:
+            return self._setup_result(False, f"Signed in, but `{spec['command']}` still doesn't answer: {why[:200]}")
+        self.emit("signin_needed", provider="")
+        self._emit_setup_status()
+        self._setup_result(True, f"Signed in to {provider.title()}. You can send your message again.")
 
     def _use_login(self, provider: str) -> None:
         """Use a provider's own CLI login (a subscription) as the orchestrator,
