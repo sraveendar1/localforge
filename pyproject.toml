@@ -16,6 +16,7 @@ dependencies = [
     "pydantic>=2.7.0",
     "python-dotenv>=1.0.0",
     "prompt-toolkit>=3.0",
+    "truststore>=0.10.0",  # the OS keychain's certificates (company proxies, antivirus that inspects TLS)
 ]
 
 [project.optional-dependencies]

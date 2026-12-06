@@ -68,6 +68,20 @@ def github_token() -> str:
     return os.environ.get(GITHUB_TOKEN_ENV, "").strip()
 
 
+def tls_verify():
+    """What httpx should trust: this computer's own certificate store (truststore), so a network whose
+    proxy or antivirus re-signs secure traffic with its own root still works -- falling back to the
+    certificates httpx carries itself (certifi)."""
+    try:
+        import ssl
+
+        import truststore
+
+        return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    except Exception:  # noqa: BLE001 - truststore missing or the OS store unusable: use the bundled list
+        return True
+
+
 def verify_github(token: str, timeout: float = 15.0) -> tuple[str | None, str]:
     """(login, "") when GitHub accepts the token and it can push, else (None, why). The token goes in
     a header only. Uses httpx (it carries its own certificate bundle): Python's built-in client in the
@@ -79,9 +93,14 @@ def verify_github(token: str, timeout: float = 15.0) -> tuple[str | None, str]:
             "https://api.github.com/user",
             headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json", "User-Agent": "localforge"},
             timeout=timeout,
+            verify=tls_verify(),
         )
     except httpx.HTTPError as exc:
-        return None, f"couldn't reach GitHub ({exc}). Check your internet connection or VPN, then try again"
+        text = str(exc)
+        if "CERTIFICATE_VERIFY_FAILED" in text or "certificate" in text.lower():
+            return None, ("couldn't make a trusted connection to GitHub: something on this network (a company proxy, "
+                          f"VPN or antivirus) is replacing GitHub's certificate. Ask IT to trust it, or try another network ({text[:120]})")
+        return None, f"couldn't reach GitHub ({text[:160]}). Check your internet connection or VPN, then try again"
     if resp.status_code in (401, 403):
         return None, "GitHub rejected that token (it may be expired, revoked, or copied incompletely)"
     if resp.status_code != 200:

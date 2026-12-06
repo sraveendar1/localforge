@@ -216,3 +216,39 @@ def test_the_user_can_write_the_goal_themselves(tmp_path):
     assert brief.set_goal_by_user(tmp_path, "A morning trading-signal digest for my Slack.")
     assert brief.project_goal(tmp_path) == "A morning trading-signal digest for my Slack."
     assert not brief.record_goal(tmp_path, "Build a totally different dashboard for something else entirely")
+
+
+# --- a question saved as the goal by an older version is never shown ---------------------------
+
+def _agents(tmp_path, goal_text):
+    (tmp_path / "AGENTS.md").write_text(f"# Project brief\n\n## What this project is\n\n{goal_text}\n")
+
+
+def test_a_question_in_agents_md_is_not_shown_as_the_goal(tmp_path):
+    from localforge import brief
+    _agents(tmp_path, "Can you summarize what is left")
+    assert brief.project_goal(tmp_path) != "Can you summarize what is left"
+    (tmp_path / "README.md").write_text("# Signals\n\nA Streamlit bot that scans US stocks for RSI signals.\n")
+    assert "Streamlit bot" in brief.project_goal(tmp_path)
+
+
+def test_an_evolved_goal_that_is_a_question_is_not_shown(tmp_path):
+    from localforge import brief, memory
+    folder = memory.ensure_dir(tmp_path)
+    brief.goal_path(tmp_path).write_text("Can you summarize what is left\n")
+    (folder / brief.EVOLVED_FILE).write_text("1\n")
+    assert brief.shown_goal(tmp_path) == "" and brief.project_goal(tmp_path) == ""
+
+
+def test_a_question_is_never_written_into_agents_md_as_the_goal():
+    from localforge import brief
+    assert brief.with_goal("", "what is the next step") == ""
+    text = "# Project brief\n\n## What this project is\n\nA trading bot.\n"
+    assert brief.with_goal_replaced(text, "Can you summarize what is left") == text
+
+
+def test_a_real_description_still_counts_as_a_goal():
+    from localforge import brief
+    for good in ("A Streamlit bot that scans US stocks for RSI and MACD signals and posts alerts.",
+                 "Build a dashboard for trading signals", "LocalForge orchestrates local models for coding."):
+        assert brief.looks_like_goal(good), good

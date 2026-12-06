@@ -498,7 +498,7 @@ def goal_was_evolved(root: Path) -> bool:
 def with_goal_replaced(text: str, goal: str) -> str:
     """`text` with the body of `## What this project is` replaced by `goal` (added if missing)."""
     goal = _tidy_goal(goal)
-    if not goal:
+    if not looks_like_goal(goal):
         return text
     parts = _split_sections(text)
     for i, (name, _) in enumerate(parts):
@@ -508,16 +508,28 @@ def with_goal_replaced(text: str, goal: str) -> str:
     return with_goal(text, goal)
 
 
+def looks_like_goal(text: str) -> bool:
+    """Whether saved text reads as a goal at all. Older versions recorded a question ("Can you
+    summarize what is left") as the goal and copied it into AGENTS.md; anything shown or written as
+    the goal is checked with the same rule as a new request, so such text is never displayed."""
+    tidy = _tidy_goal(text or "")
+    if not tidy or tidy.startswith("/"):
+        return False
+    # Only questions and status checks are rejected here; a short description ("A todo app.") is fine.
+    return not ((_QUESTION_START.match(tidy) or tidy.endswith("?")) and not _GOAL_WORDS.search(tidy))
+
+
 def shown_goal(root: Path) -> str:
     """The recorded goal as displayed: refined text as written, otherwise the raw request cleaned up
     (so a project recorded before this existed reads properly too)."""
     goal = recorded_goal(root)
     if goal_was_evolved(root):
-        return goal
+        return goal if looks_like_goal(goal) else ""
     request = request_text(root) or goal
     if request and not worth_recording_as_goal(request):
         return ""  # what was recorded was a question, not a goal
-    return goal if goal_is_refined(root) else (clean_goal(request) or goal)
+    shown = goal if goal_is_refined(root) else (clean_goal(request) or goal)
+    return shown if looks_like_goal(shown) else ""
 
 
 SESSION_GOAL_CHARS = 500
@@ -570,12 +582,15 @@ def project_goal(root: Path) -> str:
     copied in), else what the user first asked for if that was a real request, else the last
     session's note, else the README's opening."""
     shown = shown_goal(root)
-    if goal_was_evolved(root):
+    if goal_was_evolved(root) and shown:
         return shown
     agents = section(existing_brief(root), (GOAL_SECTION.lower(),))
-    if agents and not _derived_from_request(agents, root):
+    if agents and looks_like_goal(agents) and not _derived_from_request(agents, root):
         return agents
-    return shown or _session_goal(root) or _readme_goal(root)
+    for candidate in (shown, _session_goal(root), _readme_goal(root)):
+        if looks_like_goal(candidate):
+            return candidate
+    return ""
 
 
 def set_goal_by_user(root: Path, text: str) -> bool:
@@ -603,7 +618,7 @@ def with_goal(text: str, goal: str) -> str:
     """`text` (AGENTS.md's content) with a `## What this project is` section holding `goal`,
     added at the top if it has none. A section already there is left alone."""
     goal = _tidy_goal(goal)
-    if not goal or section(text, (GOAL_SECTION.lower(),)):
+    if not looks_like_goal(goal) or section(text, (GOAL_SECTION.lower(),)):
         return text
     if not (text or "").strip():
         return f"# Project brief\n\n## {GOAL_SECTION}\n\n{goal}\n"

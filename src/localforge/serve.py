@@ -934,7 +934,9 @@ class StdioServer:
             path = brief.brief_path(self.root)
             current = path.read_text(errors="replace") if path.is_file() else ""
             new = brief.with_goal(current, brief.recorded_goal(self.root))
-            if brief.goal_was_evolved(self.root) and brief.section(current, (brief.GOAL_SECTION.lower(),)) != brief.shown_goal(self.root):
+            existing_goal = brief.section(current, (brief.GOAL_SECTION.lower(),))
+            stale = bool(existing_goal) and not brief.looks_like_goal(existing_goal)  # an old version wrote a question there
+            if (brief.goal_was_evolved(self.root) or stale) and existing_goal != brief.shown_goal(self.root):
                 new = brief.with_goal_replaced(new, brief.shown_goal(self.root))  # the goal moved: so does AGENTS.md's summary of it
             new = brief.with_progress(new, brief.progress_line(task, summary["files"]))
             if new.strip() == current.strip():

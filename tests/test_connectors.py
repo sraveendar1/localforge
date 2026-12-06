@@ -252,14 +252,16 @@ def test_the_token_check_uses_httpx_not_pythons_own_client(monkeypatch):
     import httpx
     seen = {}
 
-    def get(url, headers, timeout):
-        seen.update(url=url, auth=headers["Authorization"])
+    def get(url, headers, timeout, verify=True):
+        seen.update(url=url, auth=headers["Authorization"], verify=verify)
         return _Resp(200, {"login": "octocat"}, {"x-oauth-scopes": "repo, workflow"})
 
     monkeypatch.setattr(httpx, "get", get)
     assert connectors.verify_github("ghp_" + "a" * 36) == ("octocat", "")
     assert seen["url"] == "https://api.github.com/user" and seen["auth"].startswith("Bearer ghp_")
     assert "urllib" not in open(connectors.__file__).read()
+    import ssl
+    assert isinstance(seen["verify"], ssl.SSLContext)  # the OS's own certificates (truststore)
 
 
 def test_a_classic_token_without_repo_scope_is_refused_with_how_to_fix(monkeypatch):
@@ -281,9 +283,15 @@ def test_network_and_rejection_errors_are_explained(monkeypatch):
     import httpx
 
     def boom(*a, **k):
-        raise httpx.ConnectError("[SSL: CERTIFICATE_VERIFY_FAILED]")
+        raise httpx.ConnectError("[SSL: CERTIFICATE_VERIFY_FAILED] unable to get local issuer certificate")
 
     monkeypatch.setattr(httpx, "get", boom)
+    assert "replacing GitHub's certificate" in connectors.verify_github("ghp_" + "a" * 36)[1]
+
+    def down(*a, **k):
+        raise httpx.ConnectError("Name or service not known")
+
+    monkeypatch.setattr(httpx, "get", down)
     assert "couldn't reach GitHub" in connectors.verify_github("ghp_" + "a" * 36)[1]
     monkeypatch.setattr(httpx, "get", lambda *a, **k: _Resp(401))
     assert "rejected" in connectors.verify_github("ghp_" + "a" * 36)[1]
