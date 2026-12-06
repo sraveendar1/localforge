@@ -148,3 +148,31 @@ jobs:
           test -x "$SIDECAR"
           env -i HOME="$HOME" PATH=/usr/bin:/bin "$SIDECAR" --help > /dev/null
           echo "OK: the backend starts from inside the signed app."
+
+  # Publishing is what creates the tag: a draft release has none, which is why every build after
+  # v0.1.11 left no tag behind. This runs only when every build above succeeded, so a failed build
+  # leaves a draft (and no tag) instead of a half-uploaded public release.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    name: Publish the release (creates the tag)
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Publish the draft for this version
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          TAG="v$(python3 scripts/set_version.py --current)"
+          # /releases/tags/<tag> doesn't return drafts, so look the draft up in the list.
+          ID="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+                --jq "[.[] | select(.tag_name == \"${TAG}\")][0].id")"
+          if [ -z "${ID}" ] || [ "${ID}" = "null" ]; then
+            echo "::error::no release found for ${TAG}"
+            exit 1
+          fi
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/releases/${ID}" \
+            -F draft=false -f make_latest=true -f target_commitish="${GITHUB_SHA}" > /dev/null
+          gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${TAG}" --jq '"Tag \(.ref) -> \(.object.sha)"'
+          echo "Published ${TAG}."
