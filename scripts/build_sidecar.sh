@@ -38,6 +38,7 @@ uv run --with pyinstaller pyinstaller --onefile --noconfirm --name localforge \
   --hidden-import tiktoken_ext.openai_public \
   --collect-submodules tiktoken_ext \
   --hidden-import localforge.backends.ollama \
+  --hidden-import truststore \
   --hidden-import localforge.backends.comfyui \
   scripts/pyinstaller_entry.py
 
