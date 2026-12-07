@@ -124,6 +124,7 @@ class Plan:
     freed_gb: float = 0.0
     blocked: str | None = None  # why the upgrades can't happen now (disk space)
     skipped: list[str] = field(default_factory=list)  # roles the user pinned: never upgraded
+    sizes_gb: dict[str, float] = field(default_factory=dict)  # every installed model's size, for what removal frees
 
     @property
     def empty(self) -> bool:
@@ -252,6 +253,7 @@ def plan(
         # a model an upgrade replaces is removed whoever installed it; anything else only if LocalForge did
         (result.remove if name in managed_names or name in replaced else result.unused_own).append(name)
     result.freed_gb = round(sum(installed.get(n, 0) for n in result.remove) / 1e9, 1)
+    result.sizes_gb = {n: b / 1e9 for n, b in installed.items()}
     return result
 
 

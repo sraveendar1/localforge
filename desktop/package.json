@@ -1,7 +1,7 @@
 {
   "name": "desktop",
   "private": true,
-  "version": "20261207.1.0",
+  "version": "20261207.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",

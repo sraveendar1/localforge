@@ -203,10 +203,14 @@ class OllamaBackend:
             return resp.json().get("models", [])
 
     def delete(self, model_name: str) -> None:
-        """Remove a pulled model from disk, freeing its space."""
+        """Remove a pulled model from disk, freeing its space. A model that is already gone counts as
+        removed; any other refusal raises with Ollama's own reason (not just the status code)."""
         with self._client() as client:
-            resp = client.request("DELETE", "/api/delete", json={"name": model_name})
-            resp.raise_for_status()
+            resp = client.request("DELETE", "/api/delete", json={"model": model_name})  # `name` is Ollama's old field
+            if resp.status_code == 404:
+                return
+            if resp.status_code >= 400:
+                raise error_from(resp, model_name)
 
     def trained_context(self, model_name: str) -> int | None:
         """The context length `model_name` was trained for, from Ollama (asked

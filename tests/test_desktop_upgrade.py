@@ -186,3 +186,60 @@ def test_removing_a_model_that_isnt_there_says_so(tmp_path, fake):
     server, out = _server(tmp_path)
     server._delete_model("nope:1b")
     assert "isn't installed" in _events(out, "delete_result")[-1]["message"]
+
+
+# --- removal after an upgrade is reported truthfully ------------------------------------------------
+
+def test_a_failed_delete_says_why_instead_of_blaming_a_running_task(tmp_path, fake, monkeypatch):
+    upgrades.mark_managed("qwen2.5-coder:7b")
+
+    def refuse(self, name):
+        raise RuntimeError("model is in use by another process")
+
+    monkeypatch.setattr(serve_module.OllamaBackend, "delete", refuse)
+    server, out = _server(tmp_path)
+    server._upgrade_apply()
+    result = _events(out, "upgrade_result")[-1]
+    assert not result["ok"] and "couldn't remove qwen2.5-coder:7b (model is in use by another process)" in result["message"]
+    assert "a task is running" not in result["message"]
+
+
+def test_a_model_ollama_still_lists_is_not_claimed_as_removed(tmp_path, fake, monkeypatch):
+    upgrades.mark_managed("qwen2.5-coder:7b")
+    monkeypatch.setattr(serve_module.OllamaBackend, "delete", lambda self, name: None)  # "succeeds" but nothing goes
+    server, out = _server(tmp_path)
+    server._upgrade_apply()
+    result = _events(out, "upgrade_result")[-1]
+    assert "Ollama still lists it" in result["message"] and "removed qwen2.5-coder:7b" not in result["message"]
+
+
+def test_after_an_upgrade_the_installed_list_is_refreshed_and_space_is_what_was_freed(tmp_path, fake):
+    upgrades.mark_managed("qwen2.5-coder:7b")
+    server, out = _server(tmp_path)
+    server._upgrade_apply()
+    rows = {r["name"] for r in _events(out, "installed_models")[-1]["models"]}
+    assert "qwen2.5-coder:7b" not in rows and fake["pulled"][0] in rows
+    assert "~4.7 GB freed" in _events(out, "upgrade_result")[-1]["message"]
+
+
+def test_ollama_delete_uses_the_current_field_and_treats_gone_as_removed(monkeypatch):
+    from localforge.backends import ollama as ol
+    sent = []
+
+    class Resp:
+        def __init__(self, code):
+            self.status_code, self.text = code, '{"error":"model \'x\' not found"}'
+
+        def json(self):
+            return {"error": "model 'x' not found"}
+
+    class Client:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def request(self, method, path, json):
+            sent.append(json)
+            return Resp(404)
+
+    monkeypatch.setattr(ol.OllamaBackend, "_client", lambda self: Client())
+    ol.OllamaBackend().delete("x:1b")  # already gone: no error
+    assert sent == [{"model": "x:1b"}]

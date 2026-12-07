@@ -1878,25 +1878,38 @@ class StdioServer:
                     return self.emit("upgrade_result", ok=False, message=f"Upgrade stopped: {upgrade.new.name} couldn't be downloaded. Nothing was removed; your current models still work.")
                 upgrades.adopt(upgrade)  # chosen roles move to the new model; other projects switch on their next open
                 done.append(f"{', '.join(upgrade.modalities)} now uses {upgrade.new.name} (was {upgrade.old}) from the next task")
-            removed, kept = [], []
+            removed, waiting, failed = [], [], []
             keep = upgrades.local_orchestrator()  # checked now: /model may have changed it during a long download
             for name in plan.remove:
                 if name in keep:
                     continue
                 if self.busy:
-                    kept.append(name)
+                    waiting.append(name)
                     continue
                 try:
                     ollama.delete(name)
-                except Exception:  # noqa: BLE001 - one failed delete doesn't stop the rest
-                    kept.append(name)
+                except Exception as exc:  # noqa: BLE001 - one failed delete doesn't stop the rest
+                    failed.append(f"{name} ({str(exc)[:120]})")
                     continue
                 upgrades.unmark(name)
                 removed.append(name)
-            parts = done + ([f"removed {', '.join(removed)} (~{plan.freed_gb:g} GB freed)"] if removed else [])
-            if kept:
-                parts.append(f"left {', '.join(kept)} in place for now (a task is running); run /upgrade again when it's idle to remove them")
-            self.emit("upgrade_result", ok=True, message="; ".join(parts).capitalize() + ".")
+            # check it really happened: what Ollama lists now
+            try:
+                still = {m["name"] for m in ollama.list_installed()} & set(removed)
+            except Exception:  # noqa: BLE001 - can't check; trust the deletes
+                still = set()
+            for name in sorted(still):
+                removed.remove(name)
+                failed.append(f"{name} (Ollama still lists it)")
+            freed = round(sum(g for n, g in self._sizes_gb(plan).items() if n in removed), 1)
+            parts = done + ([f"removed {', '.join(removed)} (~{freed:g} GB freed)"] if removed else [])
+            if waiting:
+                parts.append(f"left {', '.join(waiting)} in place for now because a task is running; check for upgrades again when it's idle to remove them")
+            if failed:
+                parts.append(f"couldn't remove {', '.join(failed)}; remove it under Installed models below or with `ollama rm`")
+            text = "; ".join(parts)
+            self.emit("upgrade_result", ok=not failed, message=text[:1].upper() + text[1:] + ".")  # not .capitalize(): it lowercases "GB" and model names
+            self._emit_installed_models()  # the dialog's list shows what is really on disk now
             self._emit_setup_status()
             self._emit_orchestrator_options()
             self._emit_advanced_model()
@@ -1962,6 +1975,7 @@ class StdioServer:
             message += " " + self._remove_replaced(old, modality, delete_old, new=name)
         self._emit_setup_status()
         self._emit_advanced_model()
+        self._emit_installed_models()
         self.emit("research_adopted", model=name, ok=True, message=message)
 
     def _installed_models_info(self) -> dict:
@@ -2001,6 +2015,13 @@ class StdioServer:
                 blocked = f"You chose it for {', '.join(pinned)}. Change that first (Models → Change)."
             rows.append({"name": name, "size_gb": round(size / 1e9, 1), "uses": uses, "managed": name in managed, "blocked": blocked})
         return {"ok": True, "message": "", "models": rows}
+
+    @staticmethod
+    def _sizes_gb(plan) -> dict[str, float]:
+        try:
+            return {n: g for n, g in getattr(plan, "sizes_gb", {}).items()}
+        except Exception:  # noqa: BLE001
+            return {}
 
     def _emit_installed_models(self) -> None:
         try:

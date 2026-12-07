@@ -36,7 +36,7 @@ def _make_handler(installed: list[dict]):
                 return
             length = int(self.headers.get("Content-Length", 0))
             body = json.loads(self.rfile.read(length) or b"{}")
-            name = body.get("name")
+            name = body.get("model") or body.get("name")  # like real Ollama: either field
             before = len(installed)
             installed[:] = [m for m in installed if m["name"] != name]
             self.send_response(200 if len(installed) < before else 404)

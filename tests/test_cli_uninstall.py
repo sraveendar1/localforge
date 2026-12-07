@@ -29,7 +29,7 @@ def _make_handler(installed: list[dict]):
         def do_DELETE(self):
             length = int(self.headers.get("Content-Length", 0))
             body = json.loads(self.rfile.read(length) or b"{}")
-            installed[:] = [m for m in installed if m["name"] != body.get("name")]
+            installed[:] = [m for m in installed if m["name"] != (body.get("model") or body.get("name"))]  # like real Ollama
             self.send_response(200)
             self.end_headers()
 
