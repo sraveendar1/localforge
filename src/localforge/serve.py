@@ -481,8 +481,43 @@ def _project_goal(root: Path) -> str:
         return ""
 
 def _catalog():
+    """The catalog for /catalog, with what each model is for (coding, writing & docs, general, the
+    decision/judge role), whether it can be the planner (a local orchestrator), whether it is
+    installed, whether it fits this machine (and why not), and what this project uses it for now."""
+    from localforge.catalog import fit_problem
+
     catalog = load_catalog()
-    return [{'name': entry.name, 'modality': entry.modality, 'runtime': entry.runtime, 'min_vram_gb': entry.min_vram_gb, 'min_ram_gb': entry.min_ram_gb, 'disk_gb': entry.disk_gb, 'quality_tier': entry.quality_tier} for entry in catalog]
+    hardware = detect_hardware()
+    try:
+        installed: set[str] | None = {m["name"] for m in OllamaBackend().list_installed()}
+    except Exception:  # noqa: BLE001 - Ollama not running: say nothing about installed
+        installed = None
+    recs = recommendations(hardware, installed=installed or set())
+    in_use: dict[str, list[str]] = {}
+    for modality in delegate_target.MODALITIES:
+        target = delegate_target.get(modality)
+        name = target.model if target.kind == "ollama" else (recs[modality].name if target.kind == "auto" and recs.get(modality) else None)
+        if name:
+            in_use.setdefault(name, []).append(modality)
+    planner = os.environ.get(config.FRONTIER_MODEL_ENV_VAR) or ""
+    if planner.startswith(local_transport.PREFIXES):
+        in_use.setdefault(local_transport.model_name(planner), []).insert(0, "planner")
+    decision = (os.environ.get(config.DECISION_MODEL_ENV_VAR) or "").strip()
+    if decision and decision != "auto":
+        in_use.setdefault(decision, []).append("decision")
+    items = []
+    for entry in catalog:
+        text_model = entry.modality in ("coding", "docs", "general") and entry.runtime == "ollama"
+        billions = local_transport.parameter_billions(entry.name)
+        can_plan = "" if not text_model else ("small" if billions is not None and billions < local_transport.MIN_RELIABLE_BILLIONS else "yes")
+        problem = fit_problem(entry, hardware, installed) if entry.runtime == "ollama" else None
+        items.append({
+            "name": entry.name, "modality": entry.modality, "runtime": entry.runtime, "disk_gb": entry.disk_gb,
+            "quality_tier": entry.quality_tier, "min_vram_gb": entry.min_vram_gb, "min_ram_gb": entry.min_ram_gb,
+            "can_plan": can_plan, "installed": None if installed is None else entry.name in installed,
+            "fits": problem is None, "problem": problem, "in_use": in_use.get(entry.name, []),
+        })
+    return items
 
 def _doctor(model: str = "", cli_provider: str | None = None):
     checks = []
@@ -2265,7 +2300,7 @@ class StdioServer:
 
     # Still answer when typed (old habits, scripts), but left off /help and the menu: each one duplicates
     # a button or another command (Auto-approve, Change models…, the Plan/Queue panels, /doctor, /models).
-    HIDDEN_COMMANDS = ("/installed", "/catalog", "/scan", "/auto", "/run", "/summary", "/why", "/stream", "/advanced-model")
+    HIDDEN_COMMANDS = ("/installed", "/scan", "/auto", "/run", "/summary", "/why", "/stream", "/advanced-model")
 
     def handle_help_command(self, arg: str = "") -> None:
         commands = [
@@ -2276,6 +2311,7 @@ class StdioServer:
             {"name": "/clear, /new", "description": "Start a new session"},
             {"name": "/usage", "description": "Show token usage for the last task and this session"},
             {"name": "/models", "description": "Show the best-fit local model per task type, and what is installed"},
+            {"name": "/catalog", "description": "Every open-weight model LocalForge knows, grouped by what it's for (coding, writing & docs, general, decision), which can plan, which fit this machine and which you use"},
             {"name": "/doctor", "description": "Check everything's configured correctly"},
             {"name": "/model <id>", "description": "Show or switch the orchestrator model"},
             {"name": "/push [message]", "description": "Commit every change and push the current branch to GitHub (needs the GitHub connector on for this project); typing “commit and push” does the same"},

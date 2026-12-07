@@ -9,6 +9,7 @@ export const SLASH_COMMANDS: { name: string; description: string }[] = [
   { name: "/clear", description: "Start a new session" },
   { name: "/usage", description: "Show token usage for the last task and this session" },
   { name: "/models", description: "Show the best-fit local model per task type, and what is installed" },
+  { name: "/catalog", description: "Every open-weight model, grouped by what it's for, which can plan, which fit this machine" },
   { name: "/doctor", description: "Check everything's configured correctly" },
   { name: "/model", description: "Show or switch the orchestrator model" },
   { name: "/push", description: "Commit every change and push the current branch to GitHub (or just type “commit and push”)" },

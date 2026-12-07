@@ -1,3 +1,4 @@
+import { catalogText } from "./catalogText";
 export type ToolItem = { kind: "tool"; name: string; summary: string; result?: string };
 // `runtime` is how the model is reached: "ollama" (on this computer) or "api"/"cli" (a paid model).
 export type DelegateItem = { kind: "delegate"; modality: string; model: string; runtime: string; provider: string; output: string; done: boolean; tokens?: number; seconds?: number };
@@ -559,13 +560,8 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
       const text = models.length ? models.map((m: any) => `- ${m.model}`).join("\n") : "No models installed.";
       return addSystemMessage(state, `Installed models:\n${text}`);
     }
-    case "catalog": {
-      const items = Array.isArray(ev.items) ? ev.items : [];
-      const text = items
-        .map((c: any) => `${c.name} (${c.modality}, ${c.runtime}) — tier ${c.quality_tier}, ${c.disk_gb} GB`)
-        .join("\n");
-      return addSystemMessage(state, `Full model catalog:\n${text || "(empty)"}`);
-    }
+    case "catalog":
+      return addSystemMessage(state, catalogText(ev.items));
     case "doctor": {
       const checks = Array.isArray(ev.checks) ? ev.checks : [];
       const text = checks.map((c: any) => `${c.ok ? "✓" : "✗"} ${c.name}: ${c.detail}`).join("\n");

@@ -146,7 +146,37 @@ def test_trimmed_commands_are_off_the_menu_and_help_but_still_answer():
     helped = {c["name"].split()[0].rstrip(",") for c in captured[0][1]["commands"]}
     for cmd in StdioServer.HIDDEN_COMMANDS:
         assert cmd not in menu and cmd not in helped
-    assert len(menu) <= 16
+    assert len(menu) <= 17
     source = (Path(__file__).parents[1] / "src/localforge/serve.py").read_text()
     for cmd in StdioServer.HIDDEN_COMMANDS:  # each still has its handler, so typing it isn't an error
         assert f'"{cmd}"' in source.split("HIDDEN_COMMANDS")[0]
+
+
+def test_catalog_says_what_each_model_is_for_can_plan_fits_and_is_used_for(monkeypatch):
+    import localforge.serve as sv
+    from localforge import config, delegate_target
+    from localforge.hardware import GPU, HardwareProfile
+    hw = HardwareProfile(os="Darwin", arch="arm64", cpu_cores=10, ram_gb=16, free_disk_gb=80,
+                         gpus=[GPU(name="Apple M4", vram_gb=12, backend="metal")], memory_bandwidth_gbps=120)
+    monkeypatch.setattr(sv, "detect_hardware", lambda: hw)
+    monkeypatch.setattr(sv.OllamaBackend, "list_installed", lambda self: [{"name": "gemma3:12b", "size": 8_100_000_000}])
+    monkeypatch.setenv(delegate_target.TARGET_ENV_VARS["coding"], "cli:anthropic:claude-sonnet-5")
+    monkeypatch.setenv(config.FRONTIER_MODEL_ENV_VAR, "ollama/gemma3:12b")
+    items = {i["name"]: i for i in sv._catalog()}
+    gemma = items["gemma3:12b"]
+    assert gemma["installed"] and gemma["fits"] and gemma["can_plan"] == "yes" and gemma["in_use"][0] == "planner"
+    assert items["qwen3-coder:30b"]["fits"] is False and "memory" in items["qwen3-coder:30b"]["problem"]
+    assert items["qwen2.5-coder:3b"]["can_plan"] == "small"
+    assert items["atla/selene-mini"]["can_plan"] == "" and items["atla/selene-mini"]["modality"] == "judge"
+    assert items["flux.1-schnell"]["can_plan"] == "" and items["flux.1-schnell"]["problem"] is None
+
+
+def test_catalog_still_works_when_ollama_isnt_running(monkeypatch):
+    import localforge.serve as sv
+
+    def down(self):
+        raise ConnectionError("ollama down")
+
+    monkeypatch.setattr(sv.OllamaBackend, "list_installed", down)
+    items = sv._catalog()
+    assert items and all(i["installed"] is None for i in items)
