@@ -15,10 +15,29 @@ def test_a_tiny_recording_is_reported_as_silence():
 
 
 def test_without_any_transcriber_it_says_what_to_set_up(monkeypatch):
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    for key in ("OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
+        monkeypatch.delenv(key, raising=False)
     monkeypatch.setitem(sys.modules, "faster_whisper", None)
     text, why = transcribe.transcribe(b64(), "audio/webm")
-    assert text is None and "OpenAI key" in why
+    assert text is None and "OpenAI or Google AI Studio key" in why
+
+
+def test_a_gemini_key_transcribes_when_there_is_no_openai_key(monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "g-test")
+    monkeypatch.setitem(sys.modules, "faster_whisper", None)
+    seen = {}
+
+    def fake(model, messages):
+        seen["model"], seen["messages"] = model, messages
+        return types.SimpleNamespace(choices=[types.SimpleNamespace(message=types.SimpleNamespace(content=" fix the login page \n"))])
+
+    monkeypatch.setattr("litellm.completion", fake)
+    text, why = transcribe.transcribe(b64(), "audio/mp4")
+    assert (text, why) == ("fix the login page", None)
+    assert seen["model"].startswith("gemini/")
+    part = seen["messages"][0]["content"][1]
+    assert part["file"]["file_data"].startswith("data:audio/mp4;base64,")
 
 
 def test_an_openai_key_transcribes_with_whisper(monkeypatch):
