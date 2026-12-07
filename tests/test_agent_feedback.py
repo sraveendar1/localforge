@@ -321,6 +321,7 @@ def _orchestrator_stub(calls_per_round):
         patch.object(orch, "build_tool_schemas", return_value=[]),
         patch.object(orch, "_installed_models", return_value=set()),
         patch.object(orch.litellm, "completion_cost", return_value=0.0),
+        patch.object(orch, "with_cache_points", lambda model, messages: messages),  # plain text for the stand-in
     ]
     return seen, patches
 

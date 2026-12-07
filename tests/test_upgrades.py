@@ -262,6 +262,7 @@ def test_memory_and_the_conversation_carry_over_to_the_upgraded_model(tmp_path, 
     """Memory, facts and the conversation are plain text, kept per project,
     never per model: after an upgrade the next task runs on the new model
     with everything the old one did."""
+    monkeypatch.setattr("localforge.orchestrator.with_cache_points", lambda model, messages: messages)
     import json as _json
     from unittest.mock import MagicMock
 

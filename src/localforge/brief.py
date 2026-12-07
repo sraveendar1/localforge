@@ -95,8 +95,23 @@ def existing_brief(root: Path) -> str:
     return ""
 
 
-def brief_for_prompt(root: Path, limit: int = 6_000) -> str:
+# What the paid orchestrator needs from the brief, in this order. It is re-sent with every step of a
+# task, so the progress log, open items and copied-in session notes stay out (they cost tokens every
+# round and the orchestrator has its own memory of the session).
+PROMPT_SECTIONS = ("what this project is", "how it's built", "layout", "running and testing",
+                   "definition of done", "conventions and decisions")
+PROMPT_BRIEF_CHARS = 4_000
+
+
+def brief_for_prompt(root: Path, limit: int = PROMPT_BRIEF_CHARS) -> str:
     text = existing_brief(root)
+    if not text:
+        return ""
+    parts = [f"## {name[0].upper() + name[1:]}\n{body}"
+             for name in PROMPT_SECTIONS if (body := section(text, (name,)))]
+    if parts:  # our own layout: only the useful sections
+        text = "\n\n".join(parts)
+    # another tool's brief (layout unknown), or our sections still too long: cut at the limit
     return text if len(text) <= limit else text[:limit] + "\n[... brief truncated]"
 
 

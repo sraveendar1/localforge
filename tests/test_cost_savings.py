@@ -161,3 +161,104 @@ def test_usage_command_includes_the_savings(monkeypatch):
     cli_module._session_usage.append(("claude-opus-5", RunStats(frontier_prompt_tokens=100, frontier_completion_tokens=50, local_tokens_generated=2000)))
     out = " ".join(CliRunner().invoke(cli_module.app, ["usage"]).output.replace("│", " ").split())
     assert "saved" in out and "2000 tokens of open-weighted output would have cost from claude-opus-5" in out
+
+
+# --- prompt caching and smaller re-sent context (reported: "token usage is very high") ------------
+
+def test_an_anthropic_api_orchestrator_marks_two_cache_points_and_leaves_the_conversation_alone():
+    from localforge.orchestrator import with_cache_points
+    msgs = [
+        {"role": "system", "content": "instructions"},
+        {"role": "user", "content": "do it"},
+        {"role": "assistant", "content": None, "tool_calls": [{"id": "t1", "type": "function", "function": {"name": "read_file", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "t1", "content": "file body"},
+    ]
+    marked = with_cache_points("claude-sonnet-5", msgs)
+    assert marked[0]["content"] == [{"type": "text", "text": "instructions", "cache_control": {"type": "ephemeral"}}]
+    assert marked[-1]["cache_control"] == {"type": "ephemeral"}
+    assert "cache_control" not in marked[1] and marked[1]["content"] == "do it"
+    assert msgs[0]["content"] == "instructions" and "cache_control" not in msgs[-1]  # a copy
+
+
+def test_a_user_message_last_gets_the_cache_point():
+    from localforge.orchestrator import with_cache_points
+    marked = with_cache_points("anthropic/claude-haiku-5-5", [{"role": "system", "content": "s"}, {"role": "user", "content": "hello"}])
+    assert marked[-1]["content"][-1]["cache_control"] == {"type": "ephemeral"}
+
+
+def test_other_providers_are_sent_exactly_as_before():
+    from localforge.orchestrator import with_cache_points
+    msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
+    for model in ("gpt-5", "gemini/gemini-2.5-pro", "ollama/qwen2.5-coder:7b", "made-up-model-xyz"):
+        assert with_cache_points(model, msgs) is msgs
+
+
+def test_litellm_turns_the_cache_points_into_anthropics_format():
+    from litellm.llms.anthropic.chat.transformation import AnthropicConfig
+    from localforge.orchestrator import with_cache_points
+    msgs = with_cache_points("claude-sonnet-5", [
+        {"role": "system", "content": "s " * 50}, {"role": "user", "content": "go"},
+        {"role": "assistant", "content": None, "tool_calls": [{"id": "t1", "type": "function", "function": {"name": "read_file", "arguments": "{}"}}]},
+        {"role": "tool", "tool_call_id": "t1", "content": "body"}])
+    req = AnthropicConfig().transform_request("claude-sonnet-5", msgs, {}, {}, {})
+    assert req["system"][0]["cache_control"] == {"type": "ephemeral"}
+    assert req["messages"][-1]["content"][-1]["cache_control"] == {"type": "ephemeral"}
+
+
+def test_the_api_route_sends_cache_points_to_an_anthropic_model(monkeypatch):
+    from unittest.mock import MagicMock
+    import localforge.orchestrator as orch
+    sent = {}
+
+    def completion(**kw):
+        sent.update(kw)
+        msg = MagicMock(tool_calls=None, content="done")
+        return MagicMock(choices=[MagicMock(message=msg)], usage=MagicMock(prompt_tokens=1, completion_tokens=1))
+
+    monkeypatch.setattr(orch, "completion", completion)
+    orch._call_frontier({"model": "claude-sonnet-5", "provider": None}, orch.ActivityHooks(), [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}], [])
+    assert isinstance(sent["messages"][0]["content"], list) and sent["messages"][-1]["content"][-1]["cache_control"]
+
+
+def test_only_the_useful_brief_sections_are_sent_to_the_orchestrator(tmp_path):
+    from localforge import brief
+    (tmp_path / "AGENTS.md").write_text(
+        "# Brief\n\n## What this project is\n\nA bot.\n\n## Running and testing\n\npytest -q\n\n"
+        "## Progress log\n\n" + "- 2026-12-01 did a thing\n" * 200 + "\n## Open items\n\n- stale\n\n## Goal\n\nold note\n")
+    text = brief.brief_for_prompt(tmp_path)
+    assert "A bot." in text and "pytest -q" in text
+    assert "Progress log" not in text and "did a thing" not in text and "stale" not in text and "old note" not in text
+
+
+def test_another_tools_brief_is_still_sent_cut_to_the_limit(tmp_path):
+    from localforge import brief
+    (tmp_path / "AGENTS.md").write_text("Some other tool's notes.\n" + "x" * 10_000)
+    text = brief.brief_for_prompt(tmp_path)
+    assert text.startswith("Some other tool's notes.") and len(text) <= brief.PROMPT_BRIEF_CHARS + 40
+
+
+def test_only_the_two_latest_tool_results_are_kept_in_full():
+    import localforge.orchestrator as orch
+    assert orch.KEEP_RECENT_TOOL_RESULTS == 2
+
+
+def test_old_results_are_shortened_in_batches_on_an_api_key_and_every_step_on_a_login():
+    import localforge.orchestrator as orch
+    def convo(n):
+        msgs = [{"role": "system", "content": "s"}]
+        for i in range(n):
+            msgs.append({"role": "tool", "tool_call_id": f"t{i}", "content": f"result {i}\n" + "x" * 100})
+        return msgs, list(range(1, n + 1))
+    keep, batch = orch.KEEP_RECENT_TOOL_RESULTS, orch.COLLAPSE_BATCH
+    msgs, idx = convo(keep + batch)
+    orch._collapse_old_tool_results(msgs, idx, batch)
+    assert not any(m["content"].startswith("[superseded:") for m in msgs[1:])  # unchanged: the cached start stays valid
+    msgs, idx = convo(keep + batch + 1)
+    orch._collapse_old_tool_results(msgs, idx, batch)
+    full = [m for m in msgs[1:] if not m["content"].startswith("[superseded:")]
+    assert len(full) == keep  # then down to KEEP in one go
+    msgs, idx = convo(keep + 1)
+    orch._collapse_old_tool_results(msgs, idx, 0)  # a CLI login: every step
+    assert sum(not m["content"].startswith("[superseded:") for m in msgs[1:]) == keep
+    assert orch._collapse_batch("claude-sonnet-5", None) == batch
+    assert orch._collapse_batch("claude-sonnet-5", "anthropic") == 0 and orch._collapse_batch("ollama/qwen", None) == 0

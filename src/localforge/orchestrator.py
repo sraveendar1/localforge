@@ -145,7 +145,7 @@ EXPLORE_REPEAT_THRESHOLD = 3
 # single round, growing context size and cost unboundedly. The frontier
 # model still sees that it made each call (the assistant's tool_calls
 # message is never touched), just not the full old result content.
-KEEP_RECENT_TOOL_RESULTS = 4
+KEEP_RECENT_TOOL_RESULTS = 2  # measured: 4 re-sent ~43% more conversation every round for the same work
 
 
 def _call_labels(messages: list[dict]) -> dict[str, str]:
@@ -168,7 +168,21 @@ def _call_labels(messages: list[dict]) -> dict[str, str]:
     return labels
 
 
-def _collapse_old_tool_results(messages: list[dict], tool_message_indices: list[int]) -> None:
+# On an API key the provider caches the unchanged start of each request, and shortening an old result
+# changes that start. So there, old results are shortened in batches (once KEEP + COLLAPSE_BATCH are
+# kept in full, back down to KEEP), and the requests in between start identically. A CLI login sends the
+# conversation as one fresh message each step, uncached, so it shortens every step instead.
+COLLAPSE_BATCH = 2  # measured on a 13-step task: lowest cost with caching (2: ~56k, 3: ~62k, 0: ~80k full-price tokens)
+
+
+def _collapse_batch(frontier_model: str, cli_provider: str | None) -> int:
+    return 0 if cli_provider or frontier_model.startswith(local_transport.PREFIXES) else COLLAPSE_BATCH
+
+
+def _collapse_old_tool_results(messages: list[dict], tool_message_indices: list[int], batch: int = 0) -> None:
+    full = [i for i in tool_message_indices if not str(messages[i]["content"]).startswith("[superseded:")]
+    if len(full) <= KEEP_RECENT_TOOL_RESULTS + batch:
+        return
     excess = len(tool_message_indices) - KEEP_RECENT_TOOL_RESULTS
     if excess <= 0:
         return
@@ -604,6 +618,42 @@ def _remember_if_unfinished(workspace, task: str, why: str, progress: _Progress 
         pass
 
 
+CACHE_POINT = {"type": "ephemeral"}
+
+
+def with_cache_points(model: str, messages: list[dict]) -> list[dict]:
+    """Prompt caching for an Anthropic orchestrator on an API key (reported: "token usage is very high
+    when using paid models"). Every round re-sends the tools, the system message and the whole
+    conversation; marked like this, Anthropic bills what it has already seen at about a tenth of the
+    input price: one cache point after the system message (the tools and instructions, the same all
+    task long) and one on the newest message (so next round, everything up to here is a cache hit).
+    Returns a copy: the conversation itself is never changed. Other providers are left alone (OpenAI
+    and Gemini cache a repeated prefix by themselves); a CLI login caches on its own side."""
+    try:
+        import litellm
+
+        if litellm.get_llm_provider(model)[1] != "anthropic":
+            return messages
+    except Exception:  # noqa: BLE001 - an unknown model: send it exactly as it was
+        return messages
+    marked = [dict(m) for m in messages]
+    first = marked[0] if marked else None
+    if first and first.get("role") == "system" and isinstance(first.get("content"), str) and first["content"]:
+        first["content"] = [{"type": "text", "text": first["content"], "cache_control": CACHE_POINT}]
+    for msg in reversed(marked[1:]):
+        content = msg.get("content")
+        if msg.get("role") == "tool":
+            msg["cache_control"] = CACHE_POINT
+            break
+        if msg.get("role") == "user" and isinstance(content, str) and content:
+            msg["content"] = [{"type": "text", "text": content, "cache_control": CACHE_POINT}]
+            break
+        if msg.get("role") == "user" and isinstance(content, list) and content and isinstance(content[-1], dict):
+            msg["content"] = [*content[:-1], {**content[-1], "cache_control": CACHE_POINT}]
+            break
+    return marked
+
+
 def _call_frontier(orchestrator: dict, hooks, messages, tools, log=None):
     """One orchestrator turn.
 
@@ -627,9 +677,10 @@ def _call_frontier(orchestrator: dict, hooks, messages, tools, log=None):
                 return local_transport.complete(model, messages, tools, on_text=on_text)
             if cli_provider:
                 return cli_transport.complete(cli_provider, messages, tools, model=model, on_text=on_text)
+            api_messages = with_cache_points(model, messages)
             if on_text is not None:
-                return _complete_streaming(model, messages, tools, on_text)
-            return completion(model=model, messages=messages, tools=tools)
+                return _complete_streaming(model, api_messages, tools, on_text)
+            return completion(model=model, messages=api_messages, tools=tools)
         except Exception as exc:  # noqa: BLE001 - classified below
             limit = _as_usage_limit(exc, orchestrator)
             if limit is not None and hooks.on_limit is not None:
@@ -857,7 +908,7 @@ def _loop(frontier_model, cli_provider, hooks, conversation, messages, tools, di
                 call_args = {}
             task.note(name, call_args if isinstance(call_args, dict) else {}, result, round_number)
 
-        _collapse_old_tool_results(messages, conversation.tool_indices)
+        _collapse_old_tool_results(messages, conversation.tool_indices, _collapse_batch(frontier_model, cli_provider))
 
         if gate and gate_hits >= PLAN_GATE_MAX_HITS:
             # The model keeps reaching for build tools; present what it has.

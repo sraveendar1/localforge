@@ -129,5 +129,7 @@ def test_run_never_sends_unbounded_history_to_the_frontier_model():
     assert len(tool_msgs) == rounds_before_final
     collapsed = [m for m in tool_msgs if m["content"].startswith("[superseded:")]
     full = [m for m in tool_msgs if not m["content"].startswith("[superseded:")]
-    assert len(collapsed) == rounds_before_final - KEEP_RECENT_TOOL_RESULTS
-    assert len(full) == KEEP_RECENT_TOOL_RESULTS
+    # on an API key old results are shortened in batches (prompt caching), so at most KEEP + BATCH stay full
+    from localforge.orchestrator import COLLAPSE_BATCH
+    assert KEEP_RECENT_TOOL_RESULTS <= len(full) <= KEEP_RECENT_TOOL_RESULTS + COLLAPSE_BATCH
+    assert len(collapsed) == rounds_before_final - len(full)
