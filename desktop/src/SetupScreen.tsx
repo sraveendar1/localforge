@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import type { SetupProvider, SetupResult, SetupStatus } from "./state";
+import type { OllamaInstall, SetupProvider, SetupResult, SetupStatus } from "./state";
+import { OllamaSetup } from "./OllamaSetup";
 
 async function openLink(url: string) {
   try {
@@ -122,6 +123,7 @@ export function SetupScreen({
   onSkip,
   skipLabel = "Skip for now",
   mode = "setup",
+  ollamaInstall,
 }: {
   status: SetupStatus;
   result: SetupResult | null;
@@ -129,6 +131,7 @@ export function SetupScreen({
   send: (obj: object) => void;
   onSkip: () => void;
   skipLabel?: string;
+  ollamaInstall?: OllamaInstall | null;
   // "setup": nothing works yet (first run). "manage": opened from Models to add or
   // replace a key or login while the current orchestrator keeps working.
   mode?: "setup" | "manage";
@@ -179,12 +182,8 @@ export function SetupScreen({
       {mode === "setup" && (
       <div className="rounded-sm border border-mx-dim bg-mx-panel2 p-3" data-testid="setup-local">
         <div className="font-semibold text-mx-bright">Or run everything on this computer (free)</div>
-        {!status.ollama.installed ? (
-          <p className="mt-1 text-xs text-mx-muted">
-            This needs <Link url="https://ollama.com/download">Ollama</Link>, which isn't installed. Install it, open it once, then come back.
-          </p>
-        ) : !status.ollama.running ? (
-          <p className="mt-1 text-xs text-mx-muted">Ollama is installed but not running. Open the Ollama app (or run <span className="font-mono">ollama serve</span>), then come back.</p>
+        {!status.ollama.running ? (
+          <div className="mt-1"><OllamaSetup ollama={status.ollama} progress={ollamaInstall ?? null} send={send} /></div>
         ) : usable.length === 0 && status.ollama.models.length === 0 ? (
           <p className="mt-1 text-xs text-mx-muted">
             Ollama is running but has no models yet. In a terminal, <span className="font-mono">ollama pull llama3.1:8b</span> gets a good small one, then come back.

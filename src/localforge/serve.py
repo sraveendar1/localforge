@@ -9,7 +9,7 @@ from __future__ import annotations
 import dataclasses, json, os, re, shutil, sys, threading, uuid
 from pathlib import Path
 from typing import Callable, IO, List, Optional
-from localforge import __version__, brief, cli_transport, locks, config, delegate_target, local_transport, memory, model_fit, project_models, provider_check, spend, task_summary, trust
+from localforge import __version__, brief, ollama_install, cli_transport, locks, config, delegate_target, local_transport, memory, model_fit, project_models, provider_check, spend, task_summary, trust
 from localforge.orchestrator import Conversation, OrchestrationError
 from localforge.orchestrator import run as run_orchestrator
 from localforge.scratchpad import Scratchpad
@@ -224,8 +224,9 @@ def _setup_status(model: str, cli_provider: str | None) -> dict:
         "orchestrator": {"model": model, "ready": ready, "reason": reason},
         "providers": providers,
         "ollama": {
-            "installed": shutil.which("ollama") is not None,
+            "installed": running or shutil.which("ollama") is not None or ollama_install.installed(),
             "running": running,
+            "install": ollama_install.plan(),
             "models": [
                 {"name": name, "problem": model_fit.selection_problem(name, hardware, sizes, fetch_sizes=False)}
                 for name in sorted(sizes or {})
@@ -286,8 +287,8 @@ def _setup_checks(model: str, cli_provider: str | None, root: Path) -> list[dict
             to_download_gb += gb
             add(f"writer-{m}", label, "warn", f"{name} isn't downloaded yet" + (f" ({gb:.1f} GB)" if gb else "") + "; you'll be asked the first time it's needed", "writers")
     if needs_local:
-        if not shutil.which("ollama"):
-            add("ollama", "Ollama (runs local models)", "fail", "isn't installed: https://ollama.com/download")
+        if not running and not shutil.which("ollama") and not ollama_install.installed():
+            add("ollama", "Ollama (runs local models)", "fail", "isn't installed; use Install Ollama", "planner")
         elif not running:
             add("ollama", "Ollama (runs local models)", "fail", "is installed but not running; open the Ollama app")
         else:
@@ -726,6 +727,7 @@ class StdioServer:
         if self.trusted:
             self._adopt_project_models()
         self._write_lock = threading.Lock()
+        self._ollama_lock = threading.Lock()
         self._upload_lock = threading.Lock()  # one commit/push at a time
         self._pending_push: dict | None = None  # the push the user is being asked to confirm
         self._push_seq = 0
@@ -1222,6 +1224,10 @@ class StdioServer:
             self._emit_budget()
         elif message_type == "set_budget":
             self._set_budget(str(message.get("provider", "")).strip().lower(), message.get("usd"))
+        elif message_type == "install_ollama":
+            threading.Thread(target=self._install_ollama, daemon=True).start()
+        elif message_type == "start_ollama":
+            threading.Thread(target=self._start_ollama, daemon=True).start()
         elif message_type == "setup_status_request":
             threading.Thread(target=self._emit_setup_status, daemon=True).start()
         elif message_type == "save_api_key":
@@ -1557,6 +1563,51 @@ class StdioServer:
         try:
             self.emit("setup_status", **_setup_status(self.frontier_model, self.cli_provider))
         except Exception:  # noqa: BLE001 - a status panel must never take the session down
+            pass
+
+    def _install_ollama(self) -> None:
+        """One click: download Ollama's own release, check its checksum, install it and start it.
+        The UI asks for a confirmation (size, source, where it goes) before it sends this."""
+        if not self._ollama_lock.acquire(blocking=False):
+            return  # already installing
+        try:
+            if ollama_install.installed():
+                ollama_install.start(lambda p: self.emit("ollama_install", **p))
+                message = "Ollama was already installed; it's running now."
+            else:
+                message = ollama_install.install(lambda p: self.emit("ollama_install", **p))
+            self.emit("ollama_install", state="done", message=message)
+            self._setup_result(True, message)
+        except ollama_install.InstallError as exc:
+            self.emit("ollama_install", state="failed", message=str(exc))
+            self._setup_result(False, str(exc))
+        except Exception as exc:  # noqa: BLE001 - say it, never take the session down
+            text = f"Installing Ollama stopped: {str(exc)[:300]}. You can install it from {ollama_install.DOWNLOAD_PAGE}."
+            self.emit("ollama_install", state="failed", message=text)
+            self._setup_result(False, text)
+        finally:
+            self._ollama_lock.release()
+            self._emit_setup_checks_safe()
+
+    def _start_ollama(self) -> None:
+        if not self._ollama_lock.acquire(blocking=False):
+            return
+        try:
+            ollama_install.start(lambda p: self.emit("ollama_install", **p))
+            self.emit("ollama_install", state="done", message="Ollama is running.")
+            self._setup_result(True, "Ollama is running.")
+        except ollama_install.InstallError as exc:
+            self.emit("ollama_install", state="failed", message=str(exc))
+            self._setup_result(False, str(exc))
+        finally:
+            self._ollama_lock.release()
+            self._emit_setup_checks_safe()
+
+    def _emit_setup_checks_safe(self) -> None:
+        try:
+            checks = _setup_checks(self.frontier_model, self.cli_provider, self.root)
+            self.emit("setup_checks", checks=checks, ok=not any(c["state"] == "fail" for c in checks))
+        except Exception:  # noqa: BLE001
             pass
 
     def _transcribe_audio(self, request_id: object, data: str, mime: str) -> None:

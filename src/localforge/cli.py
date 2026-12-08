@@ -621,30 +621,53 @@ def setup() -> None:
     console.print("and how you want to reach a paid model — or stay fully open-weighted.\n")
 
     # 1. Ollama
-    if shutil.which("ollama") is None:
+    from . import ollama_install
+
+    if shutil.which("ollama") is None and not ollama_install.installed():
         if platform.system() == "Darwin" and shutil.which("brew"):
             console.print("Installing Ollama via Homebrew...")
             subprocess.run(["brew", "install", "ollama"], check=True)
         else:
+            offer = ollama_install.plan()
+            if not offer.get("supported"):
+                console.print(f"[warning]{offer.get('message')}[/warning] Then re-run `localforge setup`.")
+                raise typer.Exit(code=1)
             console.print(
-                "[warning]Ollama isn't installed and can't be auto-installed on this OS.[/warning] "
-                "Install it from https://ollama.com, then re-run `localforge setup`."
+                f"Ollama isn't installed. localforge can download [bold]{offer['file']}[/bold] (about {offer['size_mb']} MB) "
+                f"from Ollama's official GitHub release, check it against Ollama's published checksum, "
+                f"and install it in {offer['where']}. No Homebrew needed."
             )
-            raise typer.Exit(code=1)
+            if not typer.confirm("Install Ollama now?", default=False):
+                console.print(f"Install it from {ollama_install.DOWNLOAD_PAGE}, then re-run `localforge setup`.")
+                raise typer.Exit(code=1)
+            try:
+                with console.status("Installing Ollama..."):
+                    console.print(ollama_install.install(lambda _p: None))
+            except ollama_install.InstallError as exc:
+                console.print(f"[error]{exc}[/error]")
+                raise typer.Exit(code=1)
 
     ollama = OllamaBackend()
     if not ollama.is_running():
         console.print("Starting Ollama...")
-        if platform.system() == "Darwin" and shutil.which("brew"):
+        if platform.system() == "Darwin" and shutil.which("brew") and not ollama_install.mac_app():
             subprocess.run(["brew", "services", "start", "ollama"], check=False)
+            for _ in range(10):
+                if ollama.is_running():
+                    break
+                time.sleep(1)
+        elif ollama_install.mac_app() or not shutil.which("ollama"):
+            try:
+                ollama_install.start()
+            except ollama_install.InstallError:
+                pass
         else:
-            subprocess.Popen(["ollama", "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-        for _ in range(10):
-            if ollama.is_running():
-                break
-            time.sleep(1)
-        else:
+            subprocess.Popen([shutil.which("ollama"), "serve"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            for _ in range(10):
+                if ollama.is_running():
+                    break
+                time.sleep(1)
+        if not ollama.is_running():
             console.print("[error]Could not confirm Ollama started.[/error] Start it manually and re-run setup.")
             raise typer.Exit(code=1)
     console.print("[success]✓[/success] Ollama is installed and running\n")
@@ -827,7 +850,9 @@ def doctor() -> None:
     """Check that everything localforge needs is installed and reachable."""
     ok = True
 
-    if shutil.which("ollama") is not None:
+    from . import ollama_install
+
+    if shutil.which("ollama") is not None or ollama_install.installed():
         console.print("[success]✓[/success] Ollama is installed")
     else:
         ok = False

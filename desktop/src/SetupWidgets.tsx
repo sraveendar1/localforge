@@ -67,7 +67,7 @@ export function ProviderTiles({ tiles, picked, onPick }: { tiles: Tile[]; picked
 // ---- the setup check -------------------------------------------------------------------------
 const ICON: Record<SetupCheck["state"], [string, string]> = { ok: ["✓", "text-mx-green"], warn: ["!", "text-mx-amber"], fail: ["✕", "text-mx-red"] };
 
-export function ChecksList({ checks, onFix, loading }: { checks: SetupChecks | null; onFix?: (fix: "planner" | "writers") => void; loading?: boolean }) {
+export function ChecksList({ checks, onFix, loading, ollamaSlot }: { checks: SetupChecks | null; onFix?: (fix: "planner" | "writers") => void; loading?: boolean; ollamaSlot?: ReactNode }) {
   if (!checks) return <p className="text-xs text-mx-muted italic" data-testid="checks-loading">{loading === false ? "" : "Checking this computer…"}</p>;
   return (
     <ul className="space-y-1.5" data-testid="checks-list">
@@ -80,8 +80,9 @@ export function ChecksList({ checks, onFix, loading }: { checks: SetupChecks | n
             <span className="min-w-0 flex-1">
               <span className="text-mx-bright">{c.label}</span>
               {c.detail && <span className="block break-words text-mx-muted">{c.detail}</span>}
+              {c.id === "ollama" && c.state !== "ok" && ollamaSlot && <span className="mt-1 block">{ollamaSlot}</span>}
             </span>
-            {c.fix && onFix && c.state !== "ok" && (
+            {c.fix && onFix && c.state !== "ok" && !(c.id === "ollama" && ollamaSlot) && (
               <button type="button" onClick={() => onFix(c.fix!)} className="shrink-0 rounded-sm border border-mx-dim px-1.5 py-0.5 text-[11px] text-mx-mid hover:border-mx-mid hover:text-mx-bright">
                 {c.fix === "planner" ? "Fix" : "Choose"}
               </button>

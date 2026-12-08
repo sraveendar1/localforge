@@ -79,8 +79,12 @@ export type SetupStatus = {
     // Open-weight models not on disk yet: those that fit this machine, then some that don't
     // (with the reason, and they can't be downloaded from the app).
     suggested: { name: string; diskGb: number; qualityTier: number; modality: string; problem: string | null }[];
+    // What "Install Ollama" would download, for the confirmation (null: not offered here).
+    install: { file: string; sizeMb: number; where: string; source: string } | null;
   };
 };
+// The one-click Ollama install (or start): its stage and download progress, or how it ended.
+export type OllamaInstall = { state: "downloading" | "verifying" | "installing" | "starting" | "done" | "failed"; completed: number; total: number; message: string };
 // One line of "Check my setup": ok, warn (works, but something happens on first use) or fail
 // (a task would stop). `fix` names the wizard step that resolves it.
 export type SetupCheck = { id: string; label: string; state: "ok" | "warn" | "fail"; detail: string; fix: "planner" | "writers" | null };
@@ -143,6 +147,7 @@ export type ChatState = {
   budgets: BudgetRow[];
   setup: SetupStatus | null;
   setupChecks: SetupChecks | null;
+  ollamaInstall: OllamaInstall | null;
   setupResult: SetupResult | null;
   sessionCheck: { steps: { id: string; label: string; state: string; detail: string; fix: string }[]; ok: boolean; model: string } | null;
   signinNeeded: string;
@@ -222,6 +227,7 @@ export const initialState: ChatState = {
   budgets: [],
   setup: null,
   setupChecks: null,
+  ollamaInstall: null,
   setupResult: null,
   signinNeeded: "",
   connectors: [],
@@ -633,9 +639,15 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
             name: String(m.name ?? ""), diskGb: Number(m.disk_gb ?? 0), qualityTier: Number(m.quality_tier ?? 0),
             modality: String(m.modality ?? ""), problem: m.problem ? String(m.problem) : null,
           })),
+          install: oll.install?.supported ? { file: String(oll.install.file ?? ""), sizeMb: Number(oll.install.size_mb ?? 0), where: String(oll.install.where ?? ""), source: String(oll.install.source ?? "") } : null,
         },
       };
       return { ...state, setup };
+    }
+    case "ollama_install": {
+      const st = ["downloading", "verifying", "installing", "starting", "done", "failed"].includes(ev.state) ? ev.state : "installing";
+      const prev = state.ollamaInstall;
+      return { ...state, ollamaInstall: { state: st, completed: Number(ev.completed ?? prev?.completed ?? 0), total: Number(ev.total ?? prev?.total ?? 0), message: String(ev.message ?? "") } };
     }
     case "setup_checks": {
       const checks: SetupCheck[] = (Array.isArray(ev.checks) ? ev.checks : []).map((c: any) => ({

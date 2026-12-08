@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { ChecksList } from "./SetupWidgets";
 import type { SetupChecks } from "./state";
 
@@ -20,6 +20,7 @@ export function GettingStarted({
   onFix,
   onExample,
   onOpenWizard,
+  ollamaSlot,
 }: {
   folderName: string;
   checks: SetupChecks | null;
@@ -28,6 +29,7 @@ export function GettingStarted({
   onFix: (fix: "planner" | "writers") => void;
   onExample: (text: string) => void;
   onOpenWizard: () => void;
+  ollamaSlot?: ReactNode;
 }) {
   useEffect(() => { if (connected) onRequestChecks(); }, [connected]);  // eslint-disable-line react-hooks/exhaustive-deps
   const ready = !!checks && checks.ok;
@@ -48,7 +50,7 @@ export function GettingStarted({
             <button type="button" onClick={onOpenWizard} className="text-[11px] text-mx-green underline hover:text-mx-bright" data-testid="gs-models">Change models…</button>
           </div>
         </div>
-        <ChecksList checks={checks} onFix={onFix} />
+        <ChecksList checks={checks} onFix={onFix} ollamaSlot={ollamaSlot} />
       </section>
 
       <section aria-label="Things to try">

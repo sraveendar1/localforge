@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { BudgetLine } from "./BudgetLine";
-import { Link, ProviderCard } from "./SetupScreen";
+import { ProviderCard } from "./SetupScreen";
 import { DecisionRow } from "./ModelsPanel";
 import { ChecksList, Primary, ProviderTiles, StepStrip } from "./SetupWidgets";
+import { OllamaSetup } from "./OllamaSetup";
 import type { Tile } from "./SetupWidgets";
 import type { BudgetRow, ChatState, DelegateOptions, PullState } from "./state";
 
@@ -319,12 +320,8 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
 
       {pickedId === "local" && <div className="rounded-sm border border-mx-dim bg-mx-panel2 p-3" data-testid="wizard-local">
         <div className="font-semibold text-mx-bright">Open-weight models (run on this computer, free)</div>
-        {!ollama.installed ? (
-          <p className="mt-1 text-xs text-mx-muted">
-            They run through <Link url="https://ollama.com/download">Ollama</Link>, which isn't installed. Install it, open it once, then come back.
-          </p>
-        ) : !ollama.running ? (
-          <p className="mt-1 text-xs text-mx-muted">Ollama is installed but not running. Open the Ollama app (or run <span className="font-mono">ollama serve</span>), then come back.</p>
+        {!ollama.running || (chat.ollamaInstall && !["done", "failed"].includes(chat.ollamaInstall.state)) ? (
+          <div className="mt-1"><OllamaSetup ollama={ollama} progress={chat.ollamaInstall} send={send} /></div>
         ) : (
           <>
             <p className="mt-1 text-xs text-mx-muted">
@@ -558,7 +555,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
           <h2 className="text-[11px] uppercase tracking-wide text-mx-mid">Does it all work?</h2>
           <button type="button" onClick={() => send({ type: "setup_checks_request" })} className="text-[11px] text-mx-green underline hover:text-mx-bright" data-testid="recheck">Check again</button>
         </div>
-        <ChecksList checks={chat.setupChecks} onFix={fix} />
+        <ChecksList checks={chat.setupChecks} onFix={fix} ollamaSlot={<OllamaSetup ollama={setup.ollama} progress={chat.ollamaInstall} send={send} compact />} />
       </section>
       <p className="text-xs text-mx-muted">Before anything is built you'll see a plan and approve it, even with Auto-approve on.</p>
       {anyPull && <p className="text-xs text-mx-amber">A download is still running. You can start now; it carries on in the background.</p>}
@@ -587,6 +584,12 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
       </div>
 
       <h2 className="-mb-2 text-base text-mx-bright" data-testid="wizard-headline">{HEADLINES[step]}</h2>
+      {step === 1 && !setup.ollama.running && (
+        <div className="rounded-sm border border-mx-amber/60 bg-mx-panel2 p-2" data-testid="writers-ollama">
+          <div className="mb-1 text-xs text-mx-amber">The free writers need Ollama running on this computer.</div>
+          <OllamaSetup ollama={setup.ollama} progress={chat.ollamaInstall} send={send} compact />
+        </div>
+      )}
       {steps[step]}
 
       {step === 0 && needsOrchestrator && setup.orchestrator.reason && (

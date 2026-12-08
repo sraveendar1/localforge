@@ -21,6 +21,7 @@ import { SlashMenu, matchSlashCommands } from "./SlashMenu";
 import { Curtain } from "./Curtain";
 import { LeftNav } from "./LeftNav";
 import { GettingStarted } from "./GettingStarted";
+import { OllamaSetup } from "./OllamaSetup";
 import { VoiceButton } from "./VoiceButton";
 import { addRecentFolder, loadRecentFolders } from "./recentFolders";
 import type { ChatState } from "./state";
@@ -450,7 +451,7 @@ function App() {
             ) : wizardActive ? (
               <ModelWizard key={wizardStart.key} chat={chat} send={send} mode={wizardEdit ? "edit" : "new"} startStep={wizardStart.step} startRow={wizardStart.row} onClose={closeWizard} onFinish={finishWizard} />
             ) : inlineSetup && chat.setup ? (
-              <SetupScreen status={chat.setup} result={chat.setupResult} connected={chat.connected} send={send} onSkip={() => setSetupSkipped(true)} />
+              <SetupScreen status={chat.setup} result={chat.setupResult} connected={chat.connected} send={send} onSkip={() => setSetupSkipped(true)} ollamaInstall={chat.ollamaInstall} />
             ) : chat.messages.length === 0 ? (
               <GettingStarted
                 folderName={(folder ?? "").split("/").filter(Boolean).pop() ?? "this folder"}
@@ -460,6 +461,7 @@ function App() {
                 onFix={which => openWizard(which === "planner" ? 0 : 1)}
                 onExample={text => { setInput(text); inputRef.current?.focus(); }}
                 onOpenWizard={() => openWizard(0)}
+                ollamaSlot={chat.setup ? <OllamaSetup ollama={chat.setup.ollama} progress={chat.ollamaInstall} send={send} compact /> : undefined}
               />
             ) : chat.messages.map((m, i) => <MessageView key={i} message={m} thinking={chat.running && i === lastAssistant} awaitingInput={awaitingInput && i === lastAssistant} onPlan={i === lastAssistant && chat.planPending ? action => send({ type: "plan_response", action }) : undefined} />)}
             <div ref={endRef} />
@@ -602,7 +604,7 @@ function App() {
       {overlaySetup && chat.setup && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/80 p-6" role="dialog" aria-modal="true" aria-label="Accounts and keys" data-testid="setup-overlay">
           <div className="w-full max-w-xl rounded-sm border border-mx-mid bg-mx-bg">
-            <SetupScreen status={chat.setup} result={chat.setupResult} connected={chat.connected} send={send} onSkip={() => setManageOpen(false)} skipLabel="Close" mode="manage" />
+            <SetupScreen status={chat.setup} result={chat.setupResult} connected={chat.connected} send={send} onSkip={() => setManageOpen(false)} skipLabel="Close" mode="manage" ollamaInstall={chat.ollamaInstall} />
           </div>
         </div>
       )}

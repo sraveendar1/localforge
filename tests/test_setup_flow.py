@@ -32,6 +32,7 @@ def bare_machine(monkeypatch):
     monkeypatch.setattr(serve_module.OllamaBackend, "is_running", lambda self: False)
     monkeypatch.setattr(serve_module.OllamaBackend, "list_installed", lambda self: [])
     monkeypatch.setattr(serve_module.shutil, "which", lambda name: None)
+    monkeypatch.setattr("localforge.ollama_install.installed", lambda: False)
 
 
 def _server(tmp_path, model="claude-opus-5", cli_provider=None, run_fn=None):
@@ -68,7 +69,9 @@ def test_a_bare_machine_needs_setup_and_says_why(tmp_path):
     assert st["orchestrator"]["ready"] is False and "API key or login" in st["orchestrator"]["reason"]
     assert [p["id"] for p in st["providers"]] == ["anthropic", "openai", "gemini"]
     assert all(p["key_set"] is False for p in st["providers"])
+    install = st["ollama"].pop("install")
     assert st["ollama"] == {"installed": False, "running": False, "models": [], "suggested": []}
+    assert "file" in install or install["supported"] is False  # what one-click install would fetch
 
 
 def test_a_key_makes_the_orchestrator_ready(tmp_path, monkeypatch):
