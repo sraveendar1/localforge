@@ -224,6 +224,27 @@ FRONTIER_CONSOLE_URLS: dict[str, str] = {
 GEMINI_KEY_ALIASES = ("GOOGLE_API_KEY",)
 
 
+# The paid providers offered by name ("Choose your paid model"); any other LiteLLM model can still be
+# typed by hand. None of them is the default: with nothing chosen, nothing is assumed.
+PAID_PROVIDERS = ("anthropic", "openai", "gemini")
+
+
+def default_frontier_model() -> str:
+    """The planning model to use when none is given: the one saved, else the first model of a paid
+    provider whose key is already set, else "" (nothing chosen yet -- setup asks; no vendor is
+    assumed)."""
+    if saved := os.environ.get(FRONTIER_MODEL_ENV_VAR):
+        return litellm_model_id(saved)
+    login = os.environ.get(FRONTIER_PROVIDER_ENV_VAR)
+    if os.environ.get(AUTH_METHOD_ENV_VAR) == AUTH_CLI_LOGIN and login in PAID_PROVIDERS:
+        return FRONTIER_DEFAULT_MODELS[login]  # a saved sign-in: that provider's own model
+    for provider in PAID_PROVIDERS:
+        env_var = FRONTIER_PROVIDERS.get(provider)
+        if env_var and os.environ.get(env_var):
+            return FRONTIER_DEFAULT_MODELS[provider]
+    return ""
+
+
 def litellm_model_id(model: str) -> str:
     """The id LiteLLM routes to the right place. A bare Gemini id (saved by
     an older localforge, or typed by hand) would go to Vertex AI rather than

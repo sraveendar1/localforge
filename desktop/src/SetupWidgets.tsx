@@ -32,7 +32,7 @@ export type Tile = { id: string; mark: string; label: string; tag: string; statu
 // provider's details below, instead of every provider's form stacked on one long page.
 export function ProviderTiles({ tiles, picked, onPick }: { tiles: Tile[]; picked: string; onPick: (id: string) => void }) {
   return (
-    <div role="radiogroup" aria-label="Where the planning model comes from" className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-testid="provider-tiles">
+    <div role="radiogroup" aria-label="Where the planning model comes from" className={"grid gap-2 " + (tiles.length === 3 ? "grid-cols-3" : "grid-cols-2 sm:grid-cols-4")} data-testid="provider-tiles">
       {tiles.map(t => {
         const on = t.id === picked;
         return (

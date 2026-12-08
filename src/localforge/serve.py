@@ -117,6 +117,8 @@ def _orchestrator_readiness(model: str, cli_provider: str | None) -> tuple[bool,
     is installed -- otherwise the run goes to the API and fails."""
     from localforge import cli
 
+    if not model:
+        return False, "no paid model is chosen yet to plan the work"
     if model.startswith(local_transport.PREFIXES):
         name = local_transport.model_name(model)
         installed = _installed_model_names(OllamaBackend())
@@ -847,6 +849,10 @@ class StdioServer:
             text = "\n".join([NOTE_PREFIX + note for note in notes]) + "\n" + text
         workspace = Workspace(self.root, approver=self.approve, scratch=self.scratch_root)
         try:
+            if not self.frontier_model:
+                self.emit("error", message="Choose your paid model first: it plans the work. Use “Set up”.", setup_needed=True)
+                self._emit_setup_status()
+                return
             extra = {"plan_gate": True} if self.plan_first else {}
             result = self.run_fn(text, self.frontier_model, cli_provider=self.cli_provider, hooks=self._hooks(), conversation=self.conversation, workspace=workspace, image=image, **extra)
             plan_pending = bool(getattr(result.stats, "plan_pending", False))

@@ -1040,7 +1040,10 @@ def run(
     """Run a task in the current folder: the orchestrator (a paid model, or an open-weighted one)
     investigates and plans, open-weighted models write the code, and you approve each change."""
     explicit_model = frontier_model
-    frontier_model = config.litellm_model_id(frontier_model or os.environ.get(config.FRONTIER_MODEL_ENV_VAR) or "claude-opus-5")
+    frontier_model = config.litellm_model_id(frontier_model or config.default_frontier_model())
+    if not frontier_model:
+        console.print("[error]No paid model is chosen yet to plan the work.[/error] Run [bold]localforge setup[/bold] (or /model), or pass --model.")
+        raise typer.Exit(code=1)
     cli_provider = _cli_provider_for(frontier_model, explicit=bool(explicit_model))
     if cli_provider:
         if not cli_transport.available(cli_provider):
@@ -1260,7 +1263,7 @@ def serve(
         None,
         "--model",
         "-m",
-        help="Frontier model to orchestrate with. Defaults to whatever `localforge setup` saved, or claude-opus-5.",
+        help="Frontier model to orchestrate with. Defaults to whatever `localforge setup` saved.",
     ),
     yes: bool = typer.Option(False, "--yes", "-y", help="Start with auto-approve on (deletions still ask)."),
 ) -> None:
@@ -1284,7 +1287,7 @@ def serve(
         raise typer.Exit(code=1)
 
     explicit_model = frontier_model
-    frontier_model = frontier_model or os.environ.get(config.FRONTIER_MODEL_ENV_VAR) or "claude-opus-5"
+    frontier_model = frontier_model or config.default_frontier_model()  # "" = nothing chosen yet: the app's setup asks
     cli_provider = _cli_provider_for(frontier_model, explicit=bool(explicit_model))
     if cli_provider and not cli_transport.available(cli_provider):
         fail(cli_transport.requirements_message(cli_provider))
@@ -2417,7 +2420,7 @@ def model_command(
     model: str = typer.Argument(None, help="Model id, e.g. ollama/qwen2.5:7b or claude-opus-5. Omit to pick from a list."),
 ) -> None:
     """Show or switch the orchestrator model (a local Ollama model or a cloud one)."""
-    current = os.environ.get(config.FRONTIER_MODEL_ENV_VAR) or "claude-opus-5"
+    current = config.default_frontier_model() or "(none chosen yet)"
     choices = _model_choices()
 
     if model:

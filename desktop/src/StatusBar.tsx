@@ -27,7 +27,7 @@ const StatusBar: React.FC<StatusBarProps> = ({ folder, connected, running, model
       <span className="text-mx-mid" title={folder || ''}>{folderSegment || 'no folder'}</span>
       <span className="text-mx-muted">|</span>
       <span className="text-mx-muted">model</span>
-      <span className="text-mx-mid">{model}</span>
+      <span className="text-mx-mid">{model || "no paid model chosen"}</span>
       <span className="text-mx-muted">|</span>
       <span className={autoApprove ? 'text-mx-green' : 'text-mx-amber'}>{autoApprove ? 'auto' : 'manual'}</span>
       {progressText && <><span className="text-mx-muted">|</span><span className="text-mx-muted">todos</span><span className="text-mx-mid">{progressText}</span></>}

@@ -20,7 +20,7 @@ const TASKS: [string, string, string][] = [
 const PHASES = ["Get ready", "Planner", "Writers", "Finish"] as const;
 export const STEPS = [
   { phase: 0, title: "Get this computer ready", headline: "First, get this computer ready" },
-  { phase: 1, title: "Where planning comes from", headline: "Where should the planning model come from?" },
+  { phase: 1, title: "Your paid model", headline: "Choose your paid model" },
   { phase: 1, title: "Connect", headline: "Connect it" },
   { phase: 1, title: "Planning model", headline: "Which model should plan your work?" },
   { phase: 2, title: "How writers are chosen", headline: "Who should write the code?" },
@@ -35,7 +35,10 @@ function firstStep(start: number, mode: "new" | "edit", row: string | null): num
   if (start === 1) return row ? S.writers : S.writersMode;
   return mode === "edit" ? S.source : S.ready;
 }
-const MARKS: { [id: string]: string } = { anthropic: "An", openai: "Op", gemini: "Go", local: "Lo" };
+// The paid models offered by name, by the name people know them by. No vendor is pre-selected.
+const NAMES: { [id: string]: string } = { anthropic: "Claude", openai: "OpenAI", gemini: "Gemini", local: "Open-weight" };
+const MAKERS: { [id: string]: string } = { anthropic: "by Anthropic", openai: "GPT models", gemini: "by Google" };
+const MARKS: { [id: string]: string } = { anthropic: "C", openai: "O", gemini: "G", local: "Lo" };
 const TAGS: { [id: string]: string } = { anthropic: "Login or API key", openai: "Login or API key", gemini: "API key", local: "Free · runs here" };
 
 function gb(n: number | null | undefined): string {
@@ -281,27 +284,22 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
 
   const providerOfModel = (model: string) => setup.providers.find(p => optionsFor(p.id).some(o => o.id === model))?.id ?? (model.startsWith("ollama") ? "local" : null);
   const planner = planning ? providerOfModel(chat.model) : null;
-  const defaultPick = planner ?? setup.providers.find(p => p.keySet)?.id ?? setup.providers[0]?.id ?? "local";
-  const pickedId = picked ?? defaultPick;
+  // Only what you chose (now, or the model already planning) is selected: no vendor is assumed.
+  const pickedId: string | null = picked ?? planner ?? null;
   const tiles: Tile[] = [
     ...setup.providers.map<Tile>(p => {
       const usable = p.keySet || optionsFor(p.id).length > 0;
       return {
-        id: p.id, mark: MARKS[p.id] ?? p.label.slice(0, 2), label: p.label.replace(/\s*\(.*\)$/, ""), tag: TAGS[p.id] ?? "",
+        id: p.id, mark: MARKS[p.id] ?? p.label.slice(0, 2), label: NAMES[p.id] ?? p.label.replace(/\s*\(.*\)$/, ""), tag: `${MAKERS[p.id] ? MAKERS[p.id] + " · " : ""}${TAGS[p.id] ?? ""}`,
         status: planner === p.id ? "active" : usable ? "ready" : "off",
         statusText: planner === p.id ? "planning" : p.keySet ? "key saved" : usable ? "signed in" : "not connected",
       };
     }),
-    {
-      id: "local", mark: MARKS.local, label: "Open-weight", tag: TAGS.local,
-      status: planner === "local" ? "active" : ollama.running ? "ready" : "off",
-      statusText: planner === "local" ? "planning" : ollama.running ? "Ollama running" : ollama.installed ? "Ollama stopped" : "needs Ollama",
-    },
   ];
   const pickedProvider = setup.providers.find(p => p.id === pickedId);
 
   const pickedUsable = pickedId === "local" ? ollama.running : !!pickedProvider && (pickedProvider.keySet || optionsFor(pickedProvider.id).length > 0);
-  const pickedLabel = pickedId === "local" ? "Open-weight models" : (pickedProvider?.label ?? pickedId).replace(/\s*\(.*\)$/, "");
+  const pickedLabel = pickedId === "local" ? "Open-weight models" : pickedId ? (NAMES[pickedId] ?? (pickedProvider?.label ?? pickedId).replace(/\s*\(.*\)$/, "")) : "your paid model";
 
   // ---- get ready: Ollama runs the free models (the writers, and a local planner) ------------
   const stepReady = (
@@ -325,10 +323,18 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
   const stepSource = (
     <div className="space-y-4">
       <p className="text-sm text-mx-mid">
-        The planner reads your request, writes the plan you approve, hands the writing to the free models and checks the result. A paid
-        model is the safer choice; an open-weight model on this computer is free.
+        Your paid model plans the work: it reads your request, writes the plan you approve, hands the writing to the free models on this
+        computer and checks the result. Pick the one you have an account or subscription with.
       </p>
-      <ProviderTiles tiles={tiles} picked={pickedId} onPick={id => { setPicked(id); setTried(null); }} />
+      <ProviderTiles tiles={tiles} picked={pickedId ?? ""} onPick={id => { setPicked(id); setTried(null); }} />
+      <div className="text-xs text-mx-muted" data-testid="pick-local">
+        No paid account?{" "}
+        <button type="button" onClick={() => { setPicked("local"); setTried(null); }} aria-pressed={pickedId === "local"}
+          className={"underline hover:text-mx-bright " + (pickedId === "local" ? "text-mx-bright" : "text-mx-green")}>
+          {pickedId === "local" ? "● " : ""}Plan with a free open-weight model on this computer
+        </button>{" "}
+        (slower, and small models plan less reliably).
+      </div>
     </div>
   );
 
@@ -637,12 +643,13 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
   const go = (next: number) => { setOpen(null); setDismissedN(result?.n ?? 0); setStep(next); };
   // What stops Next, said beside it.
   const blocker =
+    step === S.source && !pickedId ? "Choose your paid model to continue" :
     step === S.connect && !pickedUsable ? (pickedId === "local" ? "Install or start Ollama to continue" : "Sign in or add a key to continue") :
     step === S.model && needsOrchestrator ? "Choose a planning model to continue" :
     step === S.approvals && approval === null ? "Choose how changes are approved" : null;
   const nextLabel: { [k: number]: string } = {
     [S.ready]: ollama.running ? "Next: the planner →" : "Skip for now →",
-    [S.source]: `Next: connect ${pickedLabel} →`,
+    [S.source]: pickedId ? `Next: connect ${pickedLabel} →` : "Next: connect it →",
     [S.connect]: "Next: pick the model →",
     [S.model]: "Next: the writers →",
     [S.writersMode]: "Next: see the models →",
