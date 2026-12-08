@@ -20,7 +20,7 @@ export function StepStrip({ titles, step }: { titles: readonly string[]; step: n
           </li>
         ))}
       </ol>
-      <p className="sr-only">Step {step + 1} of {titles.length}</p>
+      <p className="sr-only">Part {step + 1} of {titles.length}</p>
     </div>
   );
 }

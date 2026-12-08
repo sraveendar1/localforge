@@ -15,8 +15,26 @@ const TASKS: [string, string, string][] = [
   ["video", "Video", "Not available yet"],
 ];
 
-const STEP_TITLES = ["Pick the planner", "Choose the writers", "Review & start"] as const;
-const HEADLINES = ["Which model should plan your work?", "Who should write the code?", "Check it, then start building"] as const;
+// One small question per screen. The strip above groups them into four phases so it stays short;
+// "Step n of 8" says exactly where you are.
+const PHASES = ["Get ready", "Planner", "Writers", "Finish"] as const;
+export const STEPS = [
+  { phase: 0, title: "Get this computer ready", headline: "First, get this computer ready" },
+  { phase: 1, title: "Where planning comes from", headline: "Where should the planning model come from?" },
+  { phase: 1, title: "Connect", headline: "Connect it" },
+  { phase: 1, title: "Planning model", headline: "Which model should plan your work?" },
+  { phase: 2, title: "How writers are chosen", headline: "Who should write the code?" },
+  { phase: 2, title: "Writer models", headline: "The models that do the writing" },
+  { phase: 3, title: "Approvals", headline: "How should changes be approved?" },
+  { phase: 3, title: "Check and start", headline: "Check it, then start building" },
+] as const;
+const S = { ready: 0, source: 1, connect: 2, model: 3, writersMode: 4, writers: 5, approvals: 6, review: 7 } as const;
+// Callers still say 0 = the planner, 1 = the writers, 2 = review.
+function firstStep(start: number, mode: "new" | "edit", row: string | null): number {
+  if (start >= 2) return S.review;
+  if (start === 1) return row ? S.writers : S.writersMode;
+  return mode === "edit" ? S.source : S.ready;
+}
 const MARKS: { [id: string]: string } = { anthropic: "An", openai: "Op", gemini: "Go", local: "Lo" };
 const TAGS: { [id: string]: string } = { anthropic: "Login or API key", openai: "Login or API key", gemini: "API key", local: "Free · runs here" };
 
@@ -178,7 +196,7 @@ type Props = {
 // downloads with their progress -- reads here, not in a side panel.
 export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, onClose, onFinish }: Props) {
   const setup = chat.setup;
-  const [step, setStep] = useState(startStep);
+  const [step, setStep] = useState(() => firstStep(startStep, mode, startRow));
   const [busy, setBusy] = useState<string | null>(null);
   const [wantAdvanced, setWantAdvanced] = useState(!!startRow);
   const [tried, setTried] = useState<string | null>(null);  // an installed model that was picked but can't run here: say why, right under it
@@ -209,7 +227,10 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
   const chooseApproval = (value: "manual" | "auto") => { setApproval(value); send({ type: "set_auto", enabled: value === "auto" }); };
   const [picked, setPicked] = useState<string | null>(null);  // the provider tile whose details are showing
   // The review step runs the setup check each time it is reached (a download may have finished since).
-  useEffect(() => { if (step === 2) send({ type: "setup_checks_request" }); }, [step]);  // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (step === S.review) send({ type: "setup_checks_request" });
+    if (step === S.writersMode || step === S.writers) send({ type: "advanced_model_request" });
+  }, [step]);  // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fresh data whenever the wizard opens (a model pulled or key added since).
   useEffect(() => {
@@ -248,7 +269,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
     send({ type: "delegate_options_request", modality });  // asked each time, so a new download or key is in the list
   }
 
-  const stepper = <StepStrip titles={STEP_TITLES} step={step} />;
+  const stepper = <StepStrip titles={PHASES} step={STEPS[step].phase} />;
 
   // ---- step 1: the orchestrator -------------------------------------------------
   // A provider's models appear right under its own card once it can be used (a key is saved or
@@ -279,51 +300,89 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
   ];
   const pickedProvider = setup.providers.find(p => p.id === pickedId);
 
-  const stepOrchestrator = (
+  const pickedUsable = pickedId === "local" ? ollama.running : !!pickedProvider && (pickedProvider.keySet || optionsFor(pickedProvider.id).length > 0);
+  const pickedLabel = pickedId === "local" ? "Open-weight models" : (pickedProvider?.label ?? pickedId).replace(/\s*\(.*\)$/, "");
+
+  // ---- get ready: Ollama runs the free models (the writers, and a local planner) ------------
+  const stepReady = (
+    <div className="space-y-4" data-testid="wizard-ready">
+      <p className="text-sm text-mx-mid">
+        localforge pairs a planning model with free models that run on this computer and do the writing. Those free models run through Ollama.
+      </p>
+      <div className="rounded-sm border border-mx-dim bg-mx-panel2 p-3">
+        <div className="font-semibold text-mx-bright">Ollama</div>
+        {ollama.running && !(chat.ollamaInstall && !["done", "failed"].includes(chat.ollamaInstall.state)) ? (
+          <p className="mt-1 text-xs text-mx-green" data-testid="ready-ok">✓ Installed and running. Nothing to do here.</p>
+        ) : (
+          <div className="mt-1"><OllamaSetup ollama={ollama} progress={chat.ollamaInstall} send={send} /></div>
+        )}
+      </div>
+      {!ollama.running && <p className="text-xs text-mx-muted">You can also do this later: a paid planner works without it, but the writing steps need it.</p>}
+    </div>
+  );
+
+  // ---- where planning comes from ------------------------------------------------------
+  const stepSource = (
     <div className="space-y-4">
       <p className="text-sm text-mx-mid">
-        The planner reads your request, writes the plan you approve, delegates the writing and checks the result. A paid model is the safer
-        choice; an open-weight model on this computer is free.
+        The planner reads your request, writes the plan you approve, hands the writing to the free models and checks the result. A paid
+        model is the safer choice; an open-weight model on this computer is free.
       </p>
-
       <ProviderTiles tiles={tiles} picked={pickedId} onPick={id => { setPicked(id); setTried(null); }} />
+    </div>
+  );
 
-      <div className="space-y-3" data-testid="wizard-providers">
-        {pickedProvider && (() => {
-          const p = pickedProvider;
-          const opts = optionsFor(p.id);
-          return (
-            <div key={p.id}>
-              <ProviderCard
-                provider={p}
-                busy={busy}
-                disabled={disabled}
-                onKey={key => { setBusy(`key:${p.id}`); send({ type: "save_api_key", provider: p.id, key }); }}
-                onLogin={() => { setBusy(`login:${p.id}`); send({ type: "setup_use_login", provider: p.id }); }}
-              />
-              {opts.length > 0 && (
-                <ProviderModels
-                  provider={p.id}
-                  label={p.label}
-                  options={opts}
-                  current={planning ? chat.model : ""}
-                  disabled={disabled}
-                  placeholder={modelPlaceholder[p.id] ?? "model id"}
-                  onChoose={id => { setBusy(`orch:${id}`); send({ type: "setup_choose_orchestrator", model: id }); }}
-                  onTyped={id => { setBusy("orch:typed"); send({ type: "setup_choose_orchestrator", model: id, typed: true }); }}
-                />
-              )}
-            </div>
-          );
-        })()}
-      </div>
+  // ---- connect it -------------------------------------------------------------------------
+  const stepConnect = (
+    <div className="space-y-3" data-testid="wizard-providers">
+      {pickedProvider ? (
+        <>
+          <p className="text-sm text-mx-mid">Sign in with your {pickedLabel} subscription, or paste an API key. Keys are checked with {pickedLabel.split(" ")[0]} and stay on this computer.</p>
+          <ProviderCard
+            provider={pickedProvider}
+            busy={busy}
+            disabled={disabled}
+            onKey={key => { setBusy(`key:${pickedProvider.id}`); send({ type: "save_api_key", provider: pickedProvider.id, key }); }}
+            onLogin={() => { setBusy(`login:${pickedProvider.id}`); send({ type: "setup_use_login", provider: pickedProvider.id }); }}
+          />
+          {pickedUsable && <p className="text-xs text-mx-green" data-testid="connect-ok">✓ {pickedLabel} is connected. Next, pick its model.</p>}
+        </>
+      ) : (
+        <div className="rounded-sm border border-mx-dim bg-mx-panel2 p-3" data-testid="wizard-local">
+          <div className="font-semibold text-mx-bright">Open-weight models run through Ollama</div>
+          {ollama.running && !(chat.ollamaInstall && !["done", "failed"].includes(chat.ollamaInstall.state))
+            ? <p className="mt-1 text-xs text-mx-green" data-testid="connect-ok">✓ Ollama is running. Next, pick the model.</p>
+            : <div className="mt-1"><OllamaSetup ollama={ollama} progress={chat.ollamaInstall} send={send} /></div>}
+        </div>
+      )}
+    </div>
+  );
 
-      {pickedId === "local" && <div className="rounded-sm border border-mx-dim bg-mx-panel2 p-3" data-testid="wizard-local">
-        <div className="font-semibold text-mx-bright">Open-weight models (run on this computer, free)</div>
-        {!ollama.running || (chat.ollamaInstall && !["done", "failed"].includes(chat.ollamaInstall.state)) ? (
-          <div className="mt-1"><OllamaSetup ollama={ollama} progress={chat.ollamaInstall} send={send} /></div>
-        ) : (
-          <>
+  // ---- the planning model ------------------------------------------------------------------
+  const cloudOpts = pickedProvider ? optionsFor(pickedProvider.id) : [];
+  const stepModel = pickedProvider ? (
+    <div className="space-y-3">
+      {cloudOpts.length > 0 ? (
+        <ProviderModels
+          provider={pickedProvider.id}
+          label={pickedProvider.label}
+          options={cloudOpts}
+          current={planning ? chat.model : ""}
+          disabled={disabled}
+          placeholder={modelPlaceholder[pickedProvider.id] ?? "model id"}
+          onChoose={id => { setBusy(`orch:${id}`); send({ type: "setup_choose_orchestrator", model: id }); }}
+          onTyped={id => { setBusy("orch:typed"); send({ type: "setup_choose_orchestrator", model: id, typed: true }); }}
+        />
+      ) : (
+        <p className="text-sm text-mx-amber" data-testid="model-needs-connect">{pickedLabel} isn't connected yet. Go back one step to sign in or add a key.</p>
+      )}
+    </div>
+  ) : (
+    <div className="rounded-sm border border-mx-dim bg-mx-panel2 p-3" data-testid="wizard-local-models">
+      {!ollama.running ? (
+        <p className="text-sm text-mx-amber">Ollama isn't running yet. Go back one step to install or start it.</p>
+      ) : (
+        <>
             <p className="mt-1 text-xs text-mx-muted">
               Small models are often unreliable at planning; a paid model is the safer choice. A model that isn't recommended for this
               computer won't be downloaded; you'll be told why if you pick one.
@@ -392,9 +451,8 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
                 ctx="orchestrator"
               />
             </div>
-          </>
-        )}
-      </div>}
+        </>
+      )}
     </div>
   );
 
@@ -405,19 +463,19 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
     return <span className={modality === "video" || (modality === "image" && t.target === "auto") ? "text-mx-muted italic" : "text-mx-bright"}>{t.description}</span>;
   };
 
-  const stepWriters = (
+  const stepWritersMode = (
     <div className="space-y-4">
       <p className="text-sm text-mx-mid">
         Each kind of work goes to its own model. Let localforge pick the best open-weight model that fits this computer, or choose them yourself.
       </p>
-      <div className="flex rounded-sm border border-mx-dim text-xs" role="group" aria-label="Model mode">
+      <div className="flex flex-col gap-2 text-xs sm:flex-row" role="group" aria-label="Model mode">
         <button type="button" aria-pressed={!advanced} onClick={() => chooseMode("auto")} data-testid="mode-auto"
-          className={"flex-1 px-3 py-2 text-left " + (!advanced ? "bg-mx-dim/60 text-mx-bright" : "text-mx-mid hover:text-mx-bright")}>
+          className={"flex-1 rounded-sm border px-3 py-3 text-left " + (!advanced ? "border-mx-bright " : "border-mx-dim ") +  + (!advanced ? "bg-mx-dim/60 text-mx-bright" : "text-mx-mid hover:text-mx-bright")}>
           <span className="block font-semibold">Automatic</span>
           <span className="text-mx-muted">localforge picks, and downloads what's missing</span>
         </button>
         <button type="button" aria-pressed={advanced} onClick={() => chooseMode("advanced")} data-testid="mode-advanced"
-          className={"flex-1 border-l border-mx-dim px-3 py-2 text-left " + (advanced ? "bg-mx-dim/60 text-mx-bright" : "text-mx-mid hover:text-mx-bright")}>
+          className={"flex-1 rounded-sm border px-3 py-3 text-left " + (advanced ? "border-mx-bright " : "border-mx-dim ") +  + (advanced ? "bg-mx-dim/60 text-mx-bright" : "text-mx-mid hover:text-mx-bright")}>
           <span className="block font-semibold">Advanced</span>
           <span className="text-mx-muted">choose any model for each kind of work</span>
         </button>
@@ -434,6 +492,15 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
         </div>
       )}
 
+      <p className="text-[11px] text-mx-muted">Automatic is right for most projects. You can change a single model later without touching the others.</p>
+    </div>
+  );
+
+  const stepWriters = (
+    <div className="space-y-3">
+      <p className="text-sm text-mx-mid">
+        {advanced ? "Use Change on a row to pick its model. Rows you leave alone stay automatic." : "These are localforge's picks for this computer. Anything missing downloads the first time it's needed, or now."}
+      </p>
       <div className="space-y-2">
         {TASKS.filter(([m]) => targets[m]).map(([modality, label, blurb]) => {
           const t = targets[modality];
@@ -479,7 +546,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
                   disabled={disabled}
                   onPick={target => { send({ type: "set_delegate_target", modality, target, inline: true }); }}
                   onPull={(name) => pull(name, { modality }, modality)}
-                  onNeedKey={() => setStep(0)}
+                  onNeedKey={() => go(S.source)}
                 />
               )}
             </div>
@@ -503,12 +570,11 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
   );
 
   // ---- step 3: review ----------------------------------------------------------------
-  const fix = (which: "planner" | "writers") => { setOpen(null); setDismissedN(result?.n ?? 0); setStep(which === "planner" ? 0 : 1); };
-  const stepReview = (
+  const fix = (which: "planner" | "writers") => { setOpen(null); setDismissedN(result?.n ?? 0); setStep(which === "planner" ? S.source : S.writers); };
+  const stepApprovals = (
     <div className="space-y-4">
       <section aria-label="Approvals" className="rounded-sm border border-mx-dim bg-mx-panel2 p-3" data-testid="approval-choice">
-        <h2 className="mb-2 text-[11px] uppercase tracking-wide text-mx-mid">How should changes be approved?</h2>
-        <div role="radiogroup" aria-label="Approval mode" className="grid gap-2 sm:grid-cols-2">
+                <div role="radiogroup" aria-label="Approval mode" className="grid gap-2 sm:grid-cols-2">
           {([
             ["manual", "Ask me each time", "You see every file change and command first and say yes or no. Safest while you get to know it."],
             ["auto", "Auto-approve", "Files are written and commands run without asking. Deleting files still asks. Fastest."],
@@ -529,6 +595,11 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
         </div>
         <p className="mt-2 text-[11px] text-mx-muted">Either way you approve a plan before anything is built. Change this any time with the Auto-approve box at the top.</p>
       </section>
+    </div>
+  );
+
+  const stepReview = (
+    <div className="space-y-4">
       <p className="text-sm text-mx-mid">This is what {mode === "edit" ? "this project uses" : "will be saved for this project"}. You can change it any time with Change models in the left panel.</p>
       <dl className="space-y-2 rounded-sm border border-mx-dim bg-mx-panel2 p-3 text-xs" data-testid="wizard-review">
         <div>
@@ -562,7 +633,22 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
     </div>
   );
 
-  const steps = [stepOrchestrator, stepWriters, stepReview];
+  const steps = [stepReady, stepSource, stepConnect, stepModel, stepWritersMode, stepWriters, stepApprovals, stepReview];
+  const go = (next: number) => { setOpen(null); setDismissedN(result?.n ?? 0); setStep(next); };
+  // What stops Next, said beside it.
+  const blocker =
+    step === S.connect && !pickedUsable ? (pickedId === "local" ? "Install or start Ollama to continue" : "Sign in or add a key to continue") :
+    step === S.model && needsOrchestrator ? "Choose a planning model to continue" :
+    step === S.approvals && approval === null ? "Choose how changes are approved" : null;
+  const nextLabel: { [k: number]: string } = {
+    [S.ready]: ollama.running ? "Next: the planner →" : "Skip for now →",
+    [S.source]: `Next: connect ${pickedLabel} →`,
+    [S.connect]: "Next: pick the model →",
+    [S.model]: "Next: the writers →",
+    [S.writersMode]: "Next: see the models →",
+    [S.writers]: "Next: approvals →",
+    [S.approvals]: "Next: check and start →",
+  };
 
   return (
     <div className="mx-auto flex h-full max-w-2xl flex-col gap-4 overflow-y-auto px-6 pb-0 pt-0" data-testid="model-wizard">
@@ -583,8 +669,11 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
         )}
       </div>
 
-      <h2 className="-mb-2 text-base text-mx-bright" data-testid="wizard-headline">{HEADLINES[step]}</h2>
-      {step === 1 && !setup.ollama.running && (
+      <div className="-mb-2">
+        <div className="text-[11px] text-mx-muted" data-testid="wizard-count">Step {step + 1} of {STEPS.length} · {STEPS[step].title}</div>
+        <h2 className="text-base text-mx-bright" data-testid="wizard-headline">{STEPS[step].headline}</h2>
+      </div>
+      {(step === S.writersMode || step === S.writers) && !setup.ollama.running && (
         <div className="rounded-sm border border-mx-amber/60 bg-mx-panel2 p-2" data-testid="writers-ollama">
           <div className="mb-1 text-xs text-mx-amber">The free writers need Ollama running on this computer.</div>
           <OllamaSetup ollama={setup.ollama} progress={chat.ollamaInstall} send={send} compact />
@@ -592,7 +681,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
       )}
       {steps[step]}
 
-      {step === 0 && needsOrchestrator && setup.orchestrator.reason && (
+      {step === S.model && needsOrchestrator && setup.orchestrator.reason && (
         <p className="text-xs text-mx-amber" data-testid="setup-reason">Right now: {setup.orchestrator.reason}.</p>
       )}
 
@@ -601,15 +690,13 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
           {mode === "edit" ? "Close" : "Skip for now"}
         </button>
         <div className="flex items-center gap-2">
-          {step === 0 && needsOrchestrator && <span className="hidden text-[11px] text-mx-muted sm:inline" data-testid="next-hint">Choose a planner to continue</span>}
-          {step === 2 && approval === null && <span className="text-[11px] text-mx-amber" data-testid="approval-hint">Choose how changes are approved</span>}
+          {blocker && <span className={"text-[11px] " + (step === S.approvals ? "text-mx-amber" : "text-mx-muted")} data-testid={step === S.approvals ? "approval-hint" : "next-hint"}>{blocker}</span>}
           {step > 0 && (
-            <button type="button" onClick={() => { setOpen(null); setDismissedN(result?.n ?? 0); setStep(step - 1); }} className="rounded-sm border border-mx-dim px-3 py-1.5 text-xs text-mx-mid hover:border-mx-mid hover:text-mx-bright">← Back</button>
+            <button type="button" onClick={() => go(step - 1)} className="rounded-sm border border-mx-dim px-3 py-1.5 text-xs text-mx-mid hover:border-mx-mid hover:text-mx-bright">← Back</button>
           )}
-          {step < 2 ? (
-            <Primary testId="wizard-next" disabled={step === 0 && needsOrchestrator}
-              onClick={() => { setOpen(null); setDismissedN(result?.n ?? 0); setStep(step + 1); if (step === 0) send({ type: "advanced_model_request" }); }}>
-              {step === 0 ? "Next: choose the writers →" : "Next: review →"}
+          {step < S.review ? (
+            <Primary testId="wizard-next" disabled={!!blocker} onClick={() => go(step + 1)}>
+              {nextLabel[step]}
             </Primary>
           ) : (
             <Primary testId="wizard-finish" disabled={approval === null} onClick={onFinish}>
