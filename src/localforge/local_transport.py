@@ -139,6 +139,14 @@ def model_name(frontier_model: str) -> str:
 _windows: dict[str, int | None] = {}
 
 
+def window_for(needed_tokens: int, window: int) -> int:
+    """The smallest of MIN_NUM_CTX, 2x, 4x, ... that holds `needed_tokens`, capped at `window`."""
+    size = MIN_NUM_CTX
+    while size < needed_tokens and size < window:
+        size *= 2
+    return min(size, window)
+
+
 def context_window(name: str) -> int:
     """The window this orchestrator model gets: what it can run with on this
     machine while leaving room for everything else (catalog.context_limit),
@@ -226,9 +234,11 @@ def complete(frontier_model: str, messages: list[dict], tools: list[dict], on_te
     window = context_window(name)
     budget = window - RESERVED_TOKENS
     prompt, trimmed = fit_to_context(messages, lambda msgs: cli_transport._render_prompt(msgs, tools), budget)
-    # Ask for exactly as much context as this prompt needs (capped): too
-    # small silently corrupts it, too large wastes memory on the user's machine.
-    num_ctx = min(window, max(MIN_NUM_CTX, _estimate_tokens(prompt) + RESERVED_TOKENS))
+    # Enough context for this prompt, in steps of 8k/16k/32k/... (capped): too small silently
+    # corrupts it, too large wastes memory. Never the exact size: Ollama reloads the whole model
+    # whenever num_ctx changes, and the prompt grows a little every step, so an exact size meant a
+    # reload (17 GB for gemma3:27b) on nearly every step of a task.
+    num_ctx = window_for(_estimate_tokens(prompt) + RESERVED_TOKENS, window)
     user_message = {"role": "user", "content": prompt}
     image = content_blocks.extract_image(messages)
     if image:

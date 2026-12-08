@@ -267,6 +267,10 @@ _GAVE_UP = re.compile(
 )
 
 
+# Steps that change the project's folders, not file contents: nothing to run or read back afterwards.
+_NOTHING_TO_CHECK = {"make_dir", "move_path", "delete_path"}
+
+
 @dataclass
 class _Progress:
     """What this task has done, for the completion check."""
@@ -276,6 +280,7 @@ class _Progress:
     changed: set[str] = field(default_factory=set)
     todos: list[dict] | None = None
     checks: int = 0  # completion checks sent so far
+    check_asked_at: int = 0  # the change the "check your changes" request was last made for
     asked_to_unblock: bool = False
 
     def note(self, name: str, args: dict, result: str, step: int) -> None:
@@ -284,12 +289,14 @@ class _Progress:
             self.todos = [t for t in args.get("todos") or [] if isinstance(t, dict)]
         elif name == "generate_image" and text.startswith(_CHANGED):
             pass  # a picture can't be run or read back, so it isn't an unchecked change the orchestrator must go verify
+        elif name in _NOTHING_TO_CHECK and text.startswith(_CHANGED):
+            pass  # a folder made, moved or deleted has no contents to test or read back (it looped: "create a folder")
         elif text.startswith(_CHANGED):
             self.changed_at = step
             self.changed.add(str(args.get("path") or args.get("destination") or args.get("source") or ""))
         elif name == "run_command" and _CHECK_COMMAND.search(str(args.get("command") or "")):
             self.checked_at = step  # ran it (passing or not: the orchestrator saw the result), or the user declined
-        elif name == "read_file" and str(args.get("path") or "") in self.changed:
+        elif name in ("read_file", "list_files") and str(args.get("path") or "") in self.changed:
             self.checked_at = step
 
 
@@ -302,7 +309,10 @@ def _completion_gaps(progress: _Progress, answer: str, brief_text: str) -> str |
             "Your plan still has unfinished items:\n" + "\n".join(f"- {item}" for item in open_items[:8])
             + "\nFinish them (and mark them completed with update_todos), or say why one can't be done."
         )
-    if progress.changed_at > progress.checked_at:
+    if progress.changed_at > progress.checked_at and progress.check_asked_at < progress.changed_at:
+        # Asked once per change: if the orchestrator then says there's nothing to run, that answer
+        # stands, instead of sending it back again and again (seen live with a local planner).
+        progress.check_asked_at = progress.changed_at
         how = _definition_of_done(brief_text)
         gaps.append(
             "You changed files but haven't checked them since: "

@@ -146,9 +146,34 @@ def test_a_chat_reply_is_not_checked():
 
 
 def test_the_check_never_loops_forever():
+    # Asked once per change; if the orchestrator then just finishes, that answer stands (it used to be
+    # sent back again and again, seen live with a local planner).
     stubborn = [_call("delegate_coding_task", {"instructions": "x", "path": "app.py"})] + [_final("Done.")] * 10
     result, checks, _ = _run(stubborn)
-    assert len(checks) == orch.MAX_COMPLETION_CHECKS and result.answer == "Done."
+    assert len(checks) == 1 and result.answer == "Done."
+
+
+def test_making_a_folder_needs_no_check():
+    # Reported: "create a folder" looped -- a folder has nothing to run or read back.
+    progress = orch._Progress()
+    progress.note("make_dir", {"path": "test 1"}, "Created folder test 1", 1)
+    assert orch._completion_gaps(progress, "Created the folder.", "") is None
+
+
+def test_listing_a_changed_folder_counts_as_checking_it():
+    progress = orch._Progress()
+    progress.note("delegate_coding_task", {"path": "src"}, "Updated src/a.py", 1)
+    progress.note("list_files", {"path": "src"}, "a.py", 2)
+    assert orch._completion_gaps(progress, "Done.", "") is None
+
+
+def test_a_local_planner_keeps_one_context_size_while_the_prompt_grows():
+    # Ollama reloads the whole model whenever num_ctx changes; sizes come in fixed steps.
+    from localforge import local_transport as lt
+    sizes = {lt.window_for(n, 65536) for n in range(3000, 8000, 250)}
+    assert sizes == {lt.MIN_NUM_CTX}
+    assert lt.window_for(lt.MIN_NUM_CTX + 1, 65536) == lt.MIN_NUM_CTX * 2
+    assert lt.window_for(10**9, 32768) == 32768
 
 
 def test_completion_checks_are_not_mistaken_for_user_turns():

@@ -509,7 +509,7 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
     case "approval_auto":
       return addItem(state, { kind: "note", text: `Auto-approved: ${ev.title}` });
     case "run_finished":
-      return withStats(updateAssistant({ ...state, running: false, status: "", planPending: !!ev.plan_pending }, m => ({ ...(m.text === "" ? { ...m, text: String(ev.answer ?? "") } : m), plan: !!ev.plan_pending })), ev.stats);
+      return withStats(updateAssistant({ ...state, running: false, status: "", planPending: !!ev.plan_pending }, m => ({ ...(ev.answer ? { ...m, text: String(ev.answer) } : m), plan: !!ev.plan_pending })), ev.stats);
     case "run_cancelled":
       return addItem({ ...state, running: false, status: "", approvals: [] }, { kind: "note", text: "Stopped." });
     case "error":
