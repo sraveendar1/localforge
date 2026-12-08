@@ -22,6 +22,7 @@ import { Curtain } from "./Curtain";
 import { LeftNav } from "./LeftNav";
 import { GettingStarted } from "./GettingStarted";
 import { OllamaSetup } from "./OllamaSetup";
+import { Launchpad, skipLaunchpad } from "./Launchpad";
 import { SignInLink } from "./SignInLink";
 import { VoiceButton } from "./VoiceButton";
 import { addRecentFolder, loadRecentFolders, removeRecentFolders } from "./recentFolders";
@@ -111,7 +112,7 @@ function App() {
     return () => { p.then(f => f()).catch(() => {}); };
   }, []);
 
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chat.messages]);
+  useEffect(() => { if (folder) endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [chat.messages]);  // eslint-disable-line react-hooks/exhaustive-deps -- not on the intro/launchpad, which should open at its top
 
   // `useCallback` with no deps keeps this reference stable across renders --
   // without it, this was a new function every render, and since it's a
@@ -224,7 +225,13 @@ function App() {
   // the component body, so this is safe regardless of source order).
   useEffect(() => {
     invoke<string | null>("get_initial_folder").then(initial => {
-      if (initial) startSessionForFolder(initial);
+      if (initial) return startSessionForFolder(initial);
+      // A returning user who chose to skip the launchpad goes straight into their last project
+      // (one not already open in another window; a deleted one gets the "isn't there" screen).
+      if (skipLaunchpad() && getCurrentWebviewWindow().label === "main") {  // a New Window still shows the launchpad
+        const last = loadRecentFolders()[0];
+        if (last) startSessionForFolder(last);
+      }
     }).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -466,7 +473,7 @@ function App() {
                 <button type="button" className="rounded-sm border border-mx-mid px-3 py-1 text-xs text-mx-green hover:border-mx-bright" onClick={openFolder}>Open a different folder…</button>
               </div>
             ) : !folder ? (
-              <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center" data-testid="no-folder">
+              <div className={"flex min-h-full flex-col justify-center gap-3 " + (missingFolder ? "items-center px-6 text-center" : "")} data-testid="no-folder">
                 {missingFolder ? (
                   <>
                     <h1 className="text-sm font-semibold uppercase tracking-widest text-mx-amber glow">That folder isn't there any more</h1>
@@ -474,15 +481,14 @@ function App() {
                     <p className="max-w-md text-xs text-mx-mid">It may have been deleted, moved or renamed. It was taken off your Projects list. If it was moved, open it from its new place.</p>
                   </>
                 ) : (
-                  <>
-                    <h1 className="text-sm font-semibold uppercase tracking-widest text-mx-bright glow">No project open</h1>
-                    <p className="max-w-md text-xs text-mx-mid">Open a project folder to start, or pick one from Projects on the left.</p>
-                  </>
+                  <Launchpad recent={recentFolders} openElsewhere={openElsewhere} onOpen={startSessionForFolder} onOpenFolder={openFolder} />
                 )}
-                <button type="button" onClick={openFolder} data-testid="open-folder-cta"
-                  className="rounded-sm border border-mx-green px-4 py-2 text-sm font-semibold text-mx-green hover:text-mx-bright">
-                  {missingFolder ? "Open another folder…" : "Open a folder…"}
-                </button>
+                {missingFolder && (
+                  <button type="button" onClick={openFolder} data-testid="open-folder-cta"
+                    className="rounded-sm border border-mx-green px-4 py-2 text-sm font-semibold text-mx-green hover:text-mx-bright">
+                    Open another folder…
+                  </button>
+                )}
               </div>
             ) : !chat.connected && !chat.trustRequired && chat.messages.length === 0 ? (
               <BackendStatus
