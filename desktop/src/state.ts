@@ -57,7 +57,7 @@ export type ConfiguredModel = { modality: string; name: string; runtime: string;
 // fits: the model "auto" means here, and whether it still has to be downloaded.
 export type LocalModelTarget = { target: string; description: string; autoModel?: string; installed?: boolean; diskGb?: number };
 export type DelegateCloudOption = { kind: "api" | "cli"; provider: string; model: string; priceUsd?: number | null };
-export type DelegateLocalOption = { name: string; quality_tier: number; disk_gb: number; installed: boolean; problem?: string | null };
+export type DelegateLocalOption = { name: string; quality_tier: number; disk_gb: number; installed: boolean; problem?: string | null; warning?: string | null; recommended?: boolean };
 export type DelegateOptions = { local: DelegateLocalOption[]; cloud: DelegateCloudOption[]; current: string };
 // What first-run setup needs to know (no secret in it): whether the orchestrator
 // can run, which providers have a key or an installed CLI, and Ollama.
@@ -78,7 +78,7 @@ export type SetupStatus = {
     models: { name: string; problem: string | null }[];
     // Open-weight models not on disk yet: those that fit this machine, then some that don't
     // (with the reason, and they can't be downloaded from the app).
-    suggested: { name: string; diskGb: number; qualityTier: number; modality: string; problem: string | null; roles: string[] }[];
+    suggested: { name: string; diskGb: number; qualityTier: number; modality: string; problem: string | null; roles: string[]; warning?: string | null }[];
     // What "Install Ollama" would download, for the confirmation (null: not offered here).
     install: { file: string; sizeMb: number; where: string; source: string } | null;
   };
@@ -110,10 +110,10 @@ export type PullState = { name?: string; ctx: string; status: string; completed:
 // are known, "active" while it is on screen, "done" once finished or closed.
 export type WizardState = "unknown" | "active" | "done";
 // The answer to a setup action; `n` counts them so a screen can tell a new one.
-export type SetupResult = { ok: boolean; message: string; n: number };
+export type SetupResult = { ok: boolean; message: string; n: number; warning?: boolean };
 // This month's paid image spending per provider, and the user's optional monthly limit.
 export type BudgetRow = { provider: string; spent: number; limit: number | null; images: number };
-export type OrchestratorOption = { id: string; label: string; group: string; provider: string; via: string; problem?: string | null; roles?: string[] };
+export type OrchestratorOption = { id: string; label: string; group: string; provider: string; via: string; problem?: string | null; roles?: string[]; warning?: string | null };
 export type InstalledModel = { name: string; sizeGb: number; uses: string[]; managed: boolean; blocked: string | null };
 export type GitStatus = { is_repo: boolean; branch?: string; remote?: string; on_github?: boolean; changes?: number; ahead?: number | null; error?: string };
 export type Connector = {
@@ -646,7 +646,7 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
           models: (Array.isArray(oll.models) ? oll.models : []).map((m: any) => ({ name: String(m.name ?? ""), problem: m.problem ? String(m.problem) : null })),
           suggested: (Array.isArray(oll.suggested) ? oll.suggested : []).map((m: any) => ({
             name: String(m.name ?? ""), diskGb: Number(m.disk_gb ?? 0), qualityTier: Number(m.quality_tier ?? 0),
-            modality: String(m.modality ?? ""), problem: m.problem ? String(m.problem) : null, roles: Array.isArray(m.roles) ? m.roles.map(String) : [],
+            modality: String(m.modality ?? ""), problem: m.problem ? String(m.problem) : null, roles: Array.isArray(m.roles) ? m.roles.map(String) : [], warning: m.warning ? String(m.warning) : null,
           })),
           install: oll.install?.supported ? { file: String(oll.install.file ?? ""), sizeMb: Number(oll.install.size_mb ?? 0), where: String(oll.install.where ?? ""), source: String(oll.install.source ?? "") } : null,
         },
@@ -710,16 +710,16 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
     case "voice_transcript":
       return { ...state, voiceTranscript: { id: Number(ev.id ?? 0), ok: !!ev.ok, text: String(ev.text ?? ""), message: String(ev.message ?? "") } };
     case "setup_result": {
-      const result: SetupResult = { ok: !!ev.ok, message: String(ev.message ?? ""), n: (state.setupResult?.n ?? 0) + 1 };
+      const result: SetupResult = { ok: !!ev.ok, message: String(ev.message ?? ""), n: (state.setupResult?.n ?? 0) + 1, warning: !!ev.warning || /\bSlow here:/.test(String(ev.message ?? "")) };
       // A success is worth remembering once the setup screen has gone away.
       const next = { ...state, setupResult: result };
-      return result.ok ? addSystemMessage(next, `✓ ${result.message}`) : next;
+      return result.ok ? addSystemMessage(next, `${result.warning ? "⚠" : "✓"} ${result.message}`) : next;
     }
     case "orchestrator_options": {
       const options = Array.isArray(ev.options) ? ev.options : [];
       return {
         ...state,
-        orchestratorOptions: options.map((o: any) => ({ id: String(o.id ?? ""), label: String(o.label ?? o.id ?? ""), group: String(o.group ?? "Other"), provider: String(o.provider ?? ""), via: String(o.via ?? ""), problem: o.problem ? String(o.problem) : null, roles: Array.isArray(o.roles) ? o.roles.map(String) : [] })).filter((o: OrchestratorOption) => o.id),
+        orchestratorOptions: options.map((o: any) => ({ id: String(o.id ?? ""), label: String(o.label ?? o.id ?? ""), group: String(o.group ?? "Other"), provider: String(o.provider ?? ""), via: String(o.via ?? ""), problem: o.problem ? String(o.problem) : null, roles: Array.isArray(o.roles) ? o.roles.map(String) : [], warning: o.warning ? String(o.warning) : null })).filter((o: OrchestratorOption) => o.id),
         model: ev.current ? String(ev.current) : state.model,
       };
     }
@@ -751,6 +751,7 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
               name: String(m.name ?? ""), quality_tier: Number(m.quality_tier ?? 0),
               disk_gb: Number(m.disk_gb ?? 0), installed: Boolean(m.installed),
               problem: m.problem ? String(m.problem) : null,
+              warning: m.warning ? String(m.warning) : null, recommended: Boolean(m.recommended),
             })),
             cloud: cloud.map((c: any) => ({ kind: c.kind === "cli" ? "cli" : "api", provider: String(c.provider ?? ""), model: String(c.model ?? ""), priceUsd: typeof c.price_usd === "number" ? c.price_usd : null })),
             current: String(ev.current ?? "auto"),

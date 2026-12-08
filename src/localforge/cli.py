@@ -1967,6 +1967,16 @@ def _set_orchestrator(model: str, auth: dict) -> bool:
     project_models.save({config.FRONTIER_MODEL_ENV_VAR: model, **auth})
     _session.announced = False
     console.print(f"[success]✓[/success] Orchestrator is now {escape(_orchestrator_label(model, _cli_provider_for(model, explicit=False)))}")
+    if _is_local_model(model):
+        try:
+            from localforge import model_advice
+            from localforge.backends.ollama import OllamaBackend
+
+            installed = {m["name"] for m in OllamaBackend().list_installed()} if OllamaBackend().is_running() else None
+            if warning := model_advice.planner_warning(local_transport.model_name(model), detect_hardware(), installed):
+                console.print(f"[warning]{escape(warning)}[/warning]")
+        except Exception:  # noqa: BLE001, S110 - advice only
+            pass
     return True
 
 

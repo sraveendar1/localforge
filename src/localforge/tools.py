@@ -575,11 +575,16 @@ class Dispatcher:
         if modality not in TEXT_MODALITIES:
             return entry
         picks = {}
+        pinned: list[ModelEntry] = []
         for other in TEXT_MODALITIES:
             if other == modality:
                 picks[other] = entry
                 continue
             target = delegate_target.get(other)
+            if target.kind == "ollama":
+                pinned_entry = next((e for e in self.catalog if e.name == target.model and e.runtime == "ollama"), None)
+                if pinned_entry is not None:
+                    pinned.append(pinned_entry)  # it takes memory too
             if target.kind != "auto":
                 continue  # a role the user pinned elsewhere isn't ours to share
             try:
@@ -588,7 +593,7 @@ class Dispatcher:
                 picks[other] = None
         if picks.get("coding") is None:
             return entry
-        return share_text_model(picks, self.hardware, self.installed, planner=self._local_planner(), share_installed=True).get(modality) or entry
+        return share_text_model(picks, self.hardware, self.installed, planner=self._local_planner(), share_installed=True, also_loaded=tuple(pinned)).get(modality) or entry
 
     def _local_planner(self) -> ModelEntry | None:
         """The local orchestrator's catalog entry, when the planner is a local model this machine has."""

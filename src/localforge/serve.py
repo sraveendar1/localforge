@@ -9,7 +9,7 @@ from __future__ import annotations
 import dataclasses, json, os, re, shutil, sys, threading, uuid
 from pathlib import Path
 from typing import Callable, IO, List, Optional
-from localforge import __version__, brief, ollama_install, cli_transport, locks, config, delegate_target, local_transport, memory, model_fit, project_models, provider_check, spend, task_summary, trust
+from localforge import __version__, brief, ollama_install, cli_transport, locks, config, delegate_target, local_transport, memory, model_advice, model_fit, project_models, provider_check, spend, task_summary, trust
 from localforge.orchestrator import Conversation, OrchestrationError
 from localforge.orchestrator import run as run_orchestrator
 from localforge.scratchpad import Scratchpad
@@ -368,6 +368,7 @@ def _suggested_local_models(hardware, sizes: dict[str, float] | None) -> list[di
     if sizes is None:  # Ollama can't be asked, so nothing can be downloaded anyway
         return []
     installed = set(sizes)
+    recommended = _quietly(model_advice.recommended_planner, hardware, installed)
     seen: set[str] = set()
     fit, unfit = [], []
     for entry in sorted(load_catalog(), key=lambda m: (-m.quality_tier, m.disk_gb)):
@@ -377,9 +378,25 @@ def _suggested_local_models(hardware, sizes: dict[str, float] | None) -> list[di
             continue
         seen.add(entry.name)
         problem = fit_problem(entry, hardware, installed)
-        row = {"name": entry.name, "disk_gb": entry.disk_gb, "quality_tier": entry.quality_tier, "modality": entry.modality, "problem": problem, "roles": _model_roles(entry.name)}
+        roles = _model_roles(entry.name)
+        if entry.name == recommended:
+            roles = [RECOMMENDED_PLANNER, *roles]
+        warning = None if problem else _quietly(model_advice.planner_warning, entry.name, hardware, installed)
+        row = {"name": entry.name, "disk_gb": entry.disk_gb, "quality_tier": entry.quality_tier, "modality": entry.modality, "problem": problem, "roles": roles, "warning": warning}
         (unfit if problem else fit).append(row)
+    fit.sort(key=lambda r: r["name"] != recommended)  # the recommended planner first
     return fit[:8] + unfit[:MAX_UNFIT_SUGGESTIONS]
+
+
+RECOMMENDED_PLANNER = "Recommended planner"
+
+
+def _quietly(fn, *args):
+    """Advice is a nicety: it must never stop a list from being shown."""
+    try:
+        return fn(*args)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 _SIGNIN_EXPIRED = re.compile(
@@ -423,6 +440,8 @@ def _orchestrator_options() -> list[dict]:
 
     options = []
     hardware, sizes = detect_hardware(), model_fit.installed_sizes()
+    installed = set(sizes) if sizes is not None else None
+    recommended = model_advice.recommended_planner(hardware, installed)
     for model, label, auth in cli._model_choices():
         problem = None
         provider = auth.get(config.FRONTIER_PROVIDER_ENV_VAR, "")
@@ -434,7 +453,14 @@ def _orchestrator_options() -> list[dict]:
         else:
             group = f"{provider.title()} ({'login' if via == 'login' else 'API key'})"
         roles = _model_roles(local_transport.model_name(model)) if provider == "local" else []
-        options.append({"id": model, "label": label, "group": group, "provider": provider, "via": via, "auth": auth, "problem": problem, "roles": roles})
+        warning = None
+        if provider == "local":
+            name = local_transport.model_name(model)
+            if name == recommended:
+                roles = [RECOMMENDED_PLANNER, *roles]
+            if not problem:
+                warning = _quietly(model_advice.planner_warning, name, hardware, installed)
+        options.append({"id": model, "label": label, "group": group, "provider": provider, "via": via, "auth": auth, "problem": problem, "roles": roles, "warning": warning})
     return options
 
 def _advanced_model_snapshot() -> dict:
@@ -487,19 +513,26 @@ def _delegate_options(modality: str) -> dict:
         return {"local": [], "cloud": images, "current": delegate_target.render(delegate_target.get(modality))}
     installed = _installed_model_names(OllamaBackend())
     hardware, sizes = detect_hardware(), model_fit.installed_sizes()
-    local = [
-        {
+    planner = os.environ.get(config.FRONTIER_MODEL_ENV_VAR, "")
+    auto_pick = _quietly(lambda: Dispatcher(hardware, installed=installed)._automatic_pick(modality).name)
+    local = []
+    for m in load_catalog():
+        if m.modality != modality:
+            continue
+        problem = model_fit.selection_problem(m.name, hardware, sizes, fetch_sizes=False)
+        local.append({
             "name": m.name, "quality_tier": m.quality_tier, "disk_gb": m.disk_gb, "installed": m.name in installed,
             # Why it can't run here (too big for memory, or a download that won't fit the disk); None if it can.
-            "problem": model_fit.selection_problem(m.name, hardware, sizes, fetch_sizes=False),
-        }
-        for m in load_catalog() if m.modality == modality
-    ]
+            "problem": problem,
+            # It can run, but slowly here, or not alongside the other models in use.
+            "warning": None if problem else _quietly(model_advice.writer_warning, modality, m.name, hardware, installed, planner),
+            "recommended": m.name == auto_pick,
+        })
     catalog_names = {m["name"] for m in local}
     # Installed models that aren't in the catalog (typed in earlier) can be picked too.
     local += [
         {"name": name, "quality_tier": 0, "disk_gb": round(size, 1), "installed": True,
-         "problem": model_fit.selection_problem(name, hardware, sizes, fetch_sizes=False)}
+         "problem": model_fit.selection_problem(name, hardware, sizes, fetch_sizes=False), "warning": None, "recommended": False}
         for name, size in sorted((sizes or {}).items()) if name not in catalog_names and name not in {f"{n}:latest" for n in catalog_names}
     ]
     from localforge import cli
@@ -1439,6 +1472,14 @@ class StdioServer:
                         self.emit("error", message=str(exc))
                 else:
                     self._emit_advanced_model()
+                    parsed = delegate_target.get(modality)
+                    if parsed.kind == "ollama" and modality in delegate_target.MODALITIES:
+                        warning = _quietly(model_advice.writer_warning, modality, parsed.model, detect_hardware(),
+                                           _installed_model_names(OllamaBackend()), self.frontier_model)
+                        if warning and message.get("inline"):
+                            self.emit("setup_result", ok=True, message=f"Saved: {parsed.model}. {warning}", warning=True)
+                        elif warning:
+                            self.emit("system_text", text=f"Saved: {parsed.model} for {modality}. {warning}")
         elif message_type == "set_auto":
             self.auto_approve = bool(message.get('enabled', False))
             save_auto_approve(self.root, self.auto_approve)
@@ -1928,9 +1969,11 @@ class StdioServer:
                 say("failed", "Ollama isn't running. Install or start it first (step 1), then try again.")
                 return
             installed = _installed_model_names(ollama)
-            recs = recommendations(detect_hardware(), installed=installed)
+            hardware = detect_hardware()
+            recs = recommendations(hardware, installed=installed)
             writers = {m: recs[m].name for m in delegate_target.MODALITIES if recs.get(m)}
-            planner = writers.get("general") or writers.get("coding") or writers.get("docs")
+            # The planner runs at every step: the fastest reliable model that fits beside the writers.
+            planner = model_advice.recommended_planner(hardware, installed) or writers.get("general") or writers.get("coding") or writers.get("docs")
             if not planner:
                 say("failed", "No open-weight model fits this computer's memory and disk, so a free setup isn't possible here. A paid model would still work.")
                 return
@@ -2041,7 +2084,10 @@ class StdioServer:
             if why := model_fit.selection_problem(local_transport.model_name(model)):
                 return self._setup_result(False, f"Can't use {local_transport.model_name(model)}: {why}.")
         self._make_default_orchestrator(model, match)
-        self._setup_result(True, f"{model} will plan and review your work.")
+        warning = None
+        if model.startswith(local_transport.PREFIXES):
+            warning = _quietly(model_advice.planner_warning, local_transport.model_name(model), detect_hardware(), _installed_model_names(OllamaBackend()))
+        self._setup_result(True, f"{model} will plan and review your work." + (f" {warning}" if warning else ""))
 
     # --- downloading open-weight models from the setup screen ---------------------
 

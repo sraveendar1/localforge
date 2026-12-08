@@ -66,10 +66,16 @@ function RoleTags({ roles }: { roles?: string[] }) {
   return (
     <span className="ml-1.5 inline-flex flex-wrap gap-1 align-middle" data-testid="role-tags">
       {roles.map(r => (
-        <span key={r} className={"rounded-sm border px-1 text-[10px] leading-4 " + (r.startsWith("Planning") ? "border-mx-mid text-mx-green" : "border-mx-dim text-mx-muted")}>{r}</span>
+        <span key={r} className={"rounded-sm border px-1 text-[10px] leading-4 " + (r.startsWith("Recommended") ? "border-mx-green text-mx-bright" : r.startsWith("Planning") ? "border-mx-mid text-mx-green" : "border-mx-dim text-mx-muted")}>{r}</span>
       ))}
     </span>
   );
+}
+
+// It can run here, but slowly, or not beside the other models in use: said up front, never a refusal.
+function SpeedWarning({ text }: { text?: string | null }) {
+  if (!text) return null;
+  return <p className="px-2 pb-1 text-[11px] text-mx-amber" data-testid="speed-warning">⚠ {text}</p>;
 }
 
 // One download's progress or its outcome. A refusal (the model isn't recommended for
@@ -463,6 +469,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
                       <span className="min-w-0 flex-1 truncate">{o.id.replace(/^ollama(_chat)?\//, "")}<RoleTags roles={o.roles} /></span>
                     </button>
                     {tried === o.id && o.problem && <p role="alert" className="px-2 pb-1 text-[11px] text-mx-red">Can't use it here: {o.problem}.</p>}
+                    {!o.problem && <SpeedWarning text={o.warning} />}
                   </div>
                 ))}
               </div>
@@ -488,6 +495,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
                             {isPulling(p) ? "Downloading…" : "Download & use"}
                           </button>
                         </div>
+                        {!m.problem && <SpeedWarning text={m.warning} />}
                         <PullStatus pull={p} />
                       </li>
                     );
@@ -720,7 +728,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
         </div>
         {result && result.n > dismissedN && (
           <p role={result.ok ? "status" : "alert"} data-testid="setup-result"
-            className={"mt-2 whitespace-pre-wrap rounded-sm border px-3 py-2 text-sm " + (result.ok ? "border-mx-green text-mx-green" : "border-mx-red text-mx-red")}>
+            className={"mt-2 whitespace-pre-wrap rounded-sm border px-3 py-2 text-sm " + (!result.ok ? "border-mx-red text-mx-red" : result.warning ? "border-mx-amber text-mx-amber" : "border-mx-green text-mx-green")}>
             {result.message}
           </p>
         )}
@@ -890,7 +898,7 @@ function TaskChoices({
                   <button type="button" disabled={disabled || !m.installed}
                     onClick={() => { if (m.problem) return setTried(m.name); setTried(null); onPick(m.name); }}
                     className={row + "min-w-0 flex-1 truncate " + (m.installed ? "hover:bg-mx-dim/40 " + (current ? "text-mx-green" : "text-mx-mid") : "cursor-default text-mx-muted")}>
-                    {current ? "● " : ""}{m.name} <span className="text-mx-muted">· {m.installed ? "installed" : `${gb(m.disk_gb)} to download`}</span>
+                    {current ? "● " : ""}{m.name} <span className="text-mx-muted">· {m.installed ? "installed" : `${gb(m.disk_gb)} to download`}</span>{m.recommended && <RoleTags roles={["Recommended"]} />}
                   </button>
                   {!m.installed && (
                     <button type="button" disabled={disabled || isPulling(p)} onClick={() => onPull(m.name)}
@@ -900,6 +908,7 @@ function TaskChoices({
                   )}
                 </div>
                 {tried === m.name && m.problem && <p role="alert" className="px-2 pb-1 text-[11px] text-mx-red">Can't use it here: {m.problem}.</p>}
+                {!m.problem && <SpeedWarning text={m.warning} />}
                 <PullStatus pull={p} />
               </div>
             );

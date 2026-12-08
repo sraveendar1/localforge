@@ -286,7 +286,7 @@ TEXT_MODALITIES = ("coding", "docs", "general")
 
 def share_text_model(
     picks: dict[str, ModelEntry | None], hw: HardwareProfile, installed: set[str] | None = None,
-    planner: ModelEntry | None = None, share_installed: bool = False,
+    planner: ModelEntry | None = None, share_installed: bool = False, also_loaded: tuple = (),
 ) -> dict[str, ModelEntry | None]:
     """The text models picked must fit in memory *together*, or every switch
     between coding, docs and general work unloads one model and loads another
@@ -303,7 +303,8 @@ def share_text_model(
 
     `planner` is a local orchestrator: it stays loaded for the whole task, so
     it's counted first, and it's the one that takes over a role that doesn't
-    fit (it's in memory already)."""
+    fit (it's in memory already). `also_loaded` are other models that will be
+    in memory too (writers the user pinned): counted, never replaced."""
     coder = picks.get("coding")
     if coder is None:
         return picks
@@ -312,6 +313,10 @@ def share_text_model(
     used, loaded = 0.0, set()
     if planner is not None:
         used, loaded = running_gb(planner), {planner.name}
+    for extra in also_loaded:
+        if extra is not None and extra.name not in loaded:
+            used += running_gb(extra)
+            loaded.add(extra.name)
     if coder.name not in loaded:
         used += running_gb(coder)
         loaded.add(coder.name)
