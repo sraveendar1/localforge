@@ -27,6 +27,7 @@ from localforge.backends.ollama import (
     sticky_num_ctx,
     CHARS_PER_TOKEN,
     GENERATE_LOCK,
+    model_slot,
     MAX_NUM_CTX_ENV_VAR,  # noqa: F401 - re-exported: the documented setting lives with the orchestrator
     MIN_NUM_CTX,
     OLLAMA_BASE_URL,
@@ -174,6 +175,9 @@ def _estimate_tokens(text: str) -> int:
     return len(text) // CHARS_PER_TOKEN + 1
 
 
+TRIM_BATCH = 4
+
+
 def fit_to_context(messages: list[dict], render, budget_tokens: int) -> tuple[str, int]:
     """(prompt, trimmed count) for a prompt that fits `budget_tokens`.
 
@@ -186,7 +190,10 @@ def fit_to_context(messages: list[dict], render, budget_tokens: int) -> tuple[st
         return prompt, 0
     trimmed, working = 0, [dict(m) for m in messages]
     for message in working:
-        if _estimate_tokens(render(working)) <= budget_tokens:
+        # Trimmed in batches of TRIM_BATCH (not one more each step): Ollama only skips re-reading the
+        # part of a prompt that's identical to the last one, so a prompt whose start changes every
+        # step is read in full every step -- the long "0 tokens, thinking" waits.
+        if _estimate_tokens(render(working)) <= budget_tokens and trimmed % TRIM_BATCH == 0:
             break
         content = str(message.get("content") or "")
         if message.get("role") == "tool" and len(content) > 200:
@@ -262,7 +269,7 @@ def complete(frontier_model: str, messages: list[dict], tools: list[dict], on_te
         # GENERATE_LOCK's comment there): a local orchestrator's own turn is
         # just as vulnerable to a concurrent delegate/side-question call
         # evicting its model mid-stream as a delegated generate() call is.
-        with model_guard(GENERATE_LOCK), httpx.Client(base_url=OLLAMA_BASE_URL, timeout=TIMEOUT) as client:
+        with model_slot(name, num_ctx), httpx.Client(base_url=OLLAMA_BASE_URL, timeout=TIMEOUT) as client:
             if on_text is None:
                 resp = client.post("/api/chat", json=body)
                 if (error := error_from(resp, name)) is not None:

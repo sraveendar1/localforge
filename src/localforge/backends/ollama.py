@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import threading
@@ -11,7 +12,7 @@ from collections.abc import Callable
 import httpx
 
 from localforge.backends.base import BackendResult
-from localforge.locks import model_guard
+from localforge.locks import machine_model_lock, model_guard
 
 # Called with each raw progress event Ollama streams back while pulling, e.g.
 # {"status": "pulling manifest"} or
@@ -35,7 +36,107 @@ OLLAMA_BASE_URL = "http://localhost:11434"
 # first one -- exactly what "fire-and-forget, answered whenever it's ready"
 # already promises for a side question, just actually enforced. local_transport.py's
 # own /api/chat calls (a local orchestrator) share this same lock for the same reason.
-GENERATE_LOCK = threading.Lock()  # threads of this process; locks.model_guard adds the lock shared with other windows
+class ModelGate:
+    """Who may run a local model right now, inside this process.
+
+    Calls to *different* models take turns (a second model would evict the first mid-stream on a
+    machine that can't hold both). Calls to the *same* model may run together, up to
+    `PARALLEL_SAME_MODEL`, as long as they fit the context window it is loaded with (a bigger
+    `num_ctx` makes Ollama reload it, which would cut off the call already running) -- that is what
+    lets independent plan steps (stepwise.py) be built side by side on one model. The first call of
+    a group also takes the machine-wide lock shared with other windows; the last one releases it.
+
+    Used like a lock (`acquire`/`release`, `with GENERATE_LOCK:`) it is exclusive, as before."""
+
+    def __init__(self) -> None:
+        self._cond = threading.Condition()
+        self._model: str | None = None
+        self._ctx = 0
+        self._count = 0
+        self._ready = False
+        self._release_machine = None
+
+    def _can_share(self, model: str | None, ctx: int) -> bool:
+        return (model is not None and model == self._model and self._ready and ctx <= self._ctx
+                and self._count < parallel_same_model())
+
+    def _enter(self, model: str | None, ctx: int = 0, blocking: bool = True) -> bool | None:
+        """True: entered first (must take the machine lock); False: joined a running group; None: busy."""
+        with self._cond:
+            while self._count and not self._can_share(model, ctx):
+                if not blocking:
+                    return None
+                self._cond.wait()
+            first = self._count == 0
+            if first:
+                self._model, self._ctx, self._ready = model, ctx, False
+            self._count += 1
+            return first
+
+    def _leave(self) -> None:
+        with self._cond:
+            self._count -= 1
+            if self._count == 0:
+                release, self._release_machine = self._release_machine, None
+                self._model, self._ctx, self._ready = None, 0, False
+                if release is not None:
+                    release()
+            self._cond.notify_all()
+
+    def _mark_ready(self, release) -> None:
+        with self._cond:
+            self._release_machine, self._ready = release, True
+            self._cond.notify_all()
+
+    # lock-like, exclusive
+    def acquire(self, blocking: bool = True) -> bool:
+        return self._enter(None, 0, blocking) is not None
+
+    def release(self) -> None:
+        self._leave()
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.release()
+
+
+PARALLEL_ENV_VAR = "LOCALFORGE_PARALLEL_CALLS"
+
+
+def parallel_same_model() -> int:
+    try:
+        return max(1, int(os.environ.get(PARALLEL_ENV_VAR, "2")))
+    except ValueError:
+        return 2
+
+
+GENERATE_LOCK = ModelGate()
+
+
+@contextlib.contextmanager
+def model_slot(model: str, num_ctx: int = 0):
+    """Run one call to `model` with a `num_ctx` window: alongside other calls to the same model when
+    they fit (ModelGate), otherwise after them; plus the machine-wide lock shared with other windows."""
+    first = GENERATE_LOCK._enter(model, num_ctx)
+    try:
+        if first:
+            GENERATE_LOCK._mark_ready(machine_model_lock())
+        yield
+    finally:
+        GENERATE_LOCK._leave()
+
+
+def _peek_ctx(model_name: str, prompt: str, output_tokens: int, kwargs: dict, trained: int | None) -> int:
+    """The num_ctx `_with_context` will ask for, worked out without changing anything."""
+    options = kwargs.get("options") or {}
+    if "num_ctx" in options:
+        return int(options["num_ctx"])
+    limit = min(x for x in (kwargs.get("context_limit"), trained, max_context()) if x)
+    wanted = context_size(estimate_tokens(prompt), min(output_tokens, options.get("num_predict", output_tokens)), limit)
+    return min(max(wanted, _sticky_ctx.get(model_name, 0)), limit)
 
 
 class OllamaNotRunningError(RuntimeError):
@@ -324,7 +425,8 @@ class OllamaBackend:
         weights to load the other, which fails whichever call was already
         mid-stream.
         """
-        with model_guard(GENERATE_LOCK):
+        output = MAX_OUTPUT_TOKENS if on_token is not None else MAX_QUIET_OUTPUT_TOKENS
+        with model_slot(model_name, _peek_ctx(model_name, prompt, output, kwargs, self.trained_context(model_name))):
             if on_token is not None:
                 return self._generate_streaming(model_name, prompt, on_token, **kwargs)
             options = _with_context(prompt, MAX_QUIET_OUTPUT_TOKENS, kwargs, self.trained_context(model_name), model_name)

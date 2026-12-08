@@ -126,9 +126,9 @@ def test_a_second_generate_call_waits_instead_of_racing():
     first.start()
     assert first_entered.wait(timeout=2)
 
-    second = threading.Thread(target=backend_b.generate, args=("m", "prompt"))
+    second = threading.Thread(target=backend_b.generate, args=("other-model", "prompt"))
     second.start()
-    # The second call must be blocked on the lock, not off making its own
+    # A call to another model must be blocked on the lock, not off making its own
     # request while the first is still mid-flight.
     second.join(timeout=0.3)
     assert second.is_alive(), "a second generate() call ran concurrently with the first"
@@ -137,3 +137,37 @@ def test_a_second_generate_call_waits_instead_of_racing():
     first.join(timeout=5)
     second.join(timeout=5)
     assert order == ["start", "end", "start", "end"], f"the two calls overlapped: {order}"
+
+
+
+def test_calls_to_the_same_model_run_side_by_side_and_a_different_one_waits(monkeypatch):
+    """Independent plan steps (stepwise.py) share one loaded model; another model still waits, and so
+    does a call that needs a bigger window (a bigger num_ctx would make Ollama reload the model)."""
+    gate = ollama.GENERATE_LOCK
+    monkeypatch.setenv(ollama.PARALLEL_ENV_VAR, "2")
+    inside = []
+    first_in, release = threading.Event(), threading.Event()
+
+    def call(model, ctx, tag):
+        with ollama.model_slot(model, ctx):
+            inside.append(tag)
+            if tag == "a":
+                first_in.set()
+            release.wait(timeout=5)
+
+    a = threading.Thread(target=call, args=("m", 8192, "a")); a.start()
+    assert first_in.wait(2)
+    b = threading.Thread(target=call, args=("m", 8192, "b")); b.start()
+    c = threading.Thread(target=call, args=("other", 8192, "c")); c.start()
+    d = threading.Thread(target=call, args=("m", 32768, "d")); d.start()
+    for _ in range(50):
+        if "b" in inside:
+            break
+        threading.Event().wait(0.02)
+    assert inside == ["a", "b"], inside  # same model shared; other model and the bigger window wait
+    release.set()
+    for t in (a, b, c, d):
+        t.join(5)
+    assert sorted(inside) == ["a", "b", "c", "d"]
+    assert gate.acquire(blocking=False)
+    gate.release()

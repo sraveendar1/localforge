@@ -157,7 +157,23 @@ def test_plan_then_approve_then_build(tmp_path):
     todos = _events(out, "todos_updated")[0]["todos"]
     assert [t["content"] for t in todos] == ["Create hello.py with a greeting", "Add a test"]
     assert _events(out, "run_finished")[-1]["plan_pending"] is False
-    assert server.conversation.plan_approved is False  # the next request is planned afresh
+    assert server.conversation.plan_approved is True  # kept for follow-ups to this work
+
+    # a short follow-up carries on with the approved plan (reported: "Yes" was blocked all over again)
+    server.handle({"type": "user_message", "text": "try a different approach"})
+    _wait(server)
+    assert seen[-1] == ("try a different approach", True, True)
+    # a new request of substance is planned afresh
+    server.handle({"type": "user_message", "text": "now add a settings page with a dark mode toggle and save it to local storage"})
+    _wait(server)
+    assert seen[-1][2] is False and server._plan_pending
+
+
+def test_follow_ups_that_grant_permission_count_as_approval():
+    for text in ("Yes", "I will give you write permissions", "you have permission", "continue", "k", "you can go ahead now"):
+        assert serve_module._APPROVAL.match(text), text
+    assert serve_module.is_continuation("K try a different approach")
+    assert not serve_module.is_continuation("build a full billing system with invoices, taxes and a customer portal please")
 
 
 def test_with_auto_approve_the_plan_is_shown_then_the_work_goes_ahead(tmp_path):

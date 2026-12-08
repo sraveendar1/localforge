@@ -236,7 +236,24 @@ PLAN_FIRST = (
     "2. ...\n**Checks:** how you will verify it (the test/lint commands)\n**Needs your decision:** open questions "
     "(leave this out if there are none)\n"
     "Keep it short and in plain English. Don't build anything: the user will approve it or ask for changes, and "
-    "then you build. If the request is only a question, or needs no changes, just answer it."
+    "then you build. If the request is only a question, or needs no changes, just answer it.\n"
+    "Mark a step that needs nothing from the steps before it (for example documentation that only describes the "
+    "plan, or a separate file) by ending it with \"[independent]\"; independent steps may be built side by side.\n"
+    "This is not a permissions problem: once the plan is approved you can change files. Never tell the user you "
+    "can't write files or need permission; propose the plan instead."
+)
+# A planner running on this computer (an open-weight model through Ollama). The general prompt is
+# written for a paid model ("you are the expensive model..."); a small local model took "the
+# orchestrator has no write_file" to mean it couldn't change anything and told the user it lacked
+# permission (reported with screenshots). This says plainly how files get written.
+LOCAL_PLANNER_NOTE = (
+    "\n\nYou are running on this computer as an open-weight model. How you get things done:\n"
+    "- You can create and change files. The way to do it is delegate_coding_task or delegate_docs_task with a "
+    "`path`: that call writes the file. localforge shows the change to the user (or Auto-approve allows it); "
+    "that is the permission, so never say you lack write access.\n"
+    "- Work in small steps: one file or one change per call. Read only what you need.\n"
+    "- Every reply is ONE JSON object: {\"tool_calls\": [...]} or {\"final_answer\": \"...\"}. No other text.\n"
+    "- If a tool result says something failed, change your approach; don't repeat the same call."
 )
 _PLAN_MARKER = re.compile(r"^\s*[#*\s]*proposed plan", re.I)
 NUDGE = (
@@ -453,6 +470,7 @@ class Conversation:
     last_progress: _Progress | None = None  # what the most recent task did, for open-work tracking if it stops
     plan_required: bool = False  # set by run(): this turn must end in a plan before anything is changed
     plan_approved: bool = False  # the user approved the plan just proposed; the next run may build
+    local_planner: bool = False  # set by run(): the planner is an open-weight model on this computer
 
     def system_message(self) -> dict:
         content = SYSTEM_PROMPT
@@ -460,6 +478,8 @@ class Conversation:
             content += "\n\n" + self.project_snapshot
         if self.brief:
             content += "\n\nProject brief (from the project itself; trust it over guesswork, and say so if it's wrong):\n" + self.brief
+        if self.local_planner:
+            content += LOCAL_PLANNER_NOTE
         if self.plan_required:
             content += PLAN_FIRST
         if self.facts:
@@ -563,6 +583,7 @@ def run(
     if conversation.chars() > compact_at:
         memory.compact(conversation, dispatcher, hooks)
     conversation.plan_required = bool(plan_gate and not conversation.plan_approved)
+    conversation.local_planner = frontier_model.startswith(local_transport.PREFIXES)
     if not conversation.messages:
         conversation.messages.append(conversation.system_message())
     else:
@@ -845,8 +866,9 @@ def _loop(frontier_model, cli_provider, hooks, conversation, messages, tools, di
                     {
                         "role": "tool",
                         "tool_call_id": call.id,
-                        "content": f"Not run: {name} changes things, and the user hasn't approved a plan yet. Finish by "
-                        f"replying with the plan as your final answer, starting with \"{PLAN_HEADING}\". Nothing was changed.",
+                        "content": f"Not run yet: {name} changes things, and this request's plan isn't approved yet. "
+                        "This is not a permissions problem: you can make this change once the plan is approved. "
+                        f"Now reply with the plan as your final answer, starting with \"{PLAN_HEADING}\". Nothing was changed.",
                     }
                 )
                 conversation.tool_indices.append(len(messages) - 1)

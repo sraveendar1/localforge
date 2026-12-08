@@ -163,8 +163,12 @@ class Workspace:
 
     def list_files(self, path: str = ".", pattern: str = "") -> str:
         start = self.resolve(path or ".")
+        if start.is_file():
+            # Asked to list a file (small models do this, three times in a row in one report):
+            # answer it instead of failing, and say how to read it.
+            return f"{self.rel(start)}\n[that's a file, not a folder: use read_file to see what's in it]"
         if not start.is_dir():
-            raise WorkspaceError(f"{path} is not a directory")
+            raise WorkspaceError(f"{path} doesn't exist. Use list_files on its parent folder to see what's there.")
         found = []
         for file in self._walk(start):
             rel = self.rel(file)

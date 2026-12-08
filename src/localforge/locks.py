@@ -207,6 +207,25 @@ def set_wait_reporter(fn: Callable[[bool, dict], None] | None) -> None:
     _wait_reporter = fn
 
 
+def machine_model_lock() -> Callable[[], None]:
+    """Take the machine-wide local-model lock (other windows); returns the function that releases it.
+    Past the timeout the call goes ahead unlocked rather than hanging forever."""
+    lock = FileLock(locks_dir() / "model.lock")
+
+    def report(waiting: bool) -> None:
+        if _wait_reporter is not None:
+            try:
+                _wait_reporter(waiting, read_owner(lock.path))
+            except Exception:  # noqa: BLE001 - a status nicety must never break a call
+                pass
+
+    got = lock.acquire(timeout=MODEL_LOCK_TIMEOUT, on_wait=report)
+    if got:
+        with contextlib.suppress(OSError):
+            write_owner(lock.path)
+    return lock.release if got else (lambda: None)
+
+
 @contextlib.contextmanager
 def model_guard(thread_lock: threading.Lock) -> Iterator[None]:
     """Around every call that runs a local model: first this process's own lock (threads), then the

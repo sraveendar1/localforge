@@ -10,7 +10,8 @@ import dataclasses, json, os, re, shutil, sys, threading, uuid
 from pathlib import Path
 from typing import Callable, IO, List, Optional
 from localforge import __version__, brief, ollama_install, cli_transport, locks, config, delegate_target, local_transport, memory, model_advice, model_fit, project_models, provider_check, spend, task_summary, trust
-from localforge.orchestrator import Conversation, OrchestrationError
+from localforge.orchestrator import Conversation, OrchestrationError, RunResult, RunStats
+from localforge import stepwise
 from localforge.orchestrator import run as run_orchestrator
 from localforge.scratchpad import Scratchpad
 from localforge.tools import ActivityHooks, Dispatcher
@@ -739,13 +740,50 @@ NOTE_PREFIX = "Note from the user: "
 # first ends with a proposed plan the user approves, whatever Auto-approve says, and
 # (2) a short message sent mid-run goes to the running task as a note.
 _APPROVAL = re.compile(
-    r"^(please\s+)?(ok(ay)?|yes|yep|yeah|sure|approve[d]?( it| the plan)?|go|go ahead|go for it|do it|proceed|"
-    r"looks good|lgtm|sounds good|that works|build it|start|start building|looks good,? go ahead)[\s.!]*$",
+    r"^(please\s+)?(ok(ay)?|k|yes|yep|yeah|yup|sure|approve[d]?( it| the plan)?|go|go ahead|go for it|do it|proceed|"
+    r"looks good|lgtm|sounds good|that works|build it|start|start building|looks good,? go ahead|"
+    r"(yes,?\s+)?(you have|i give you|i('ll| will) give you|granted|i grant( you)?)( my| the)? (write )?permissions?|"
+    r"you can (go ahead|write|create|build|do it|proceed)( now)?|continue|carry on|keep going)[\s.!]*$",
     re.I,
 )
+# A short follow-up to work that's under way ("yes", "continue", "try a different approach", "fix
+# that too"): it keeps the plan that was approved, instead of being treated as a brand-new request
+# that has to be planned (and blocked) all over again. That re-blocking was the reported loop:
+# "Yes" -> "I don't have write permissions" -> "I will give you write permissions" -> same again.
+CONTINUE_MAX_WORDS = 8
+
+
+def is_continuation(text: str) -> bool:
+    words = (text or "").split()
+    return bool(_APPROVAL.match(text or "")) or 0 < len(words) <= CONTINUE_MAX_WORDS
 _STOP = re.compile(r"^(please\s+)?(stop|cancel|abort|halt|never ?mind)\b[\w\s,.!']{0,30}$", re.I)
 _LATER = re.compile(r"^(later|after( that| this)?|next|queue( it)?|then)\b[:,]?\s*", re.I)
 MAX_STEER_WORDS = 40  # longer than this reads as a separate task, not a nudge
+STEPWISE_ENV_VAR = "LOCALFORGE_STEPWISE"  # "on" for every planner, "off" for none; default: open-weight planners
+STEPWISE_TEXT = "The user approved the plan. Build it step by step."
+
+
+def _add_stats(total: RunStats, more) -> None:
+    """Add one step's usage and log to the whole build's."""
+    if more is None:
+        return
+    for name in ("frontier_prompt_tokens", "frontier_completion_tokens", "frontier_cost_usd", "local_tokens_generated",
+                 "delegate_tokens_generated", "delegate_cost_usd", "delegate_notional_cost_usd"):
+        setattr(total, name, getattr(total, name) + (getattr(more, name, 0) or 0))
+    total.frontier_via_subscription = total.frontier_via_subscription or bool(getattr(more, "frontier_via_subscription", False))
+    for model, row in (getattr(more, "delegate_models", None) or {}).items():
+        mine = total.delegate_models.setdefault(model, dict(row))
+        if mine is not row:
+            for k, v in row.items():
+                if isinstance(v, (int, float)) and k in mine and not isinstance(v, bool):
+                    mine[k] = mine[k] + v
+    log = getattr(more, "log", None)
+    if log is not None:
+        total.log.steps += log.steps
+        for note in log.notes:
+            total.log.note(note)
+
+
 APPROVED_TEXT = (
     "The user approved the plan. Build it now, exactly as proposed. Keep the plan list current with update_todos "
     "(one item per step, mark each in_progress when you start it and completed when it's done), so the user can follow along."
@@ -766,7 +804,7 @@ def plan_steps(answer: str) -> list[dict]:
         if in_steps and low.startswith("**"):
             break  # Checks / Needs your decision
         if in_steps and (m := _PLAN_STEP.match(line)):
-            steps.append(re.sub(r"[*_`]", "", m.group(1)))
+            steps.append(re.sub(r"\*\*|__|`|(?<!\w)\*|\*(?!\w)", "", stepwise._INDEPENDENT.sub("", m.group(1)).strip()))
     return [{"content": t, "status": "in_progress" if i == 0 else "pending"} for i, t in enumerate(steps[:12])]
 
 
@@ -948,8 +986,13 @@ class StdioServer:
                 self.emit("error", message="Choose your paid model first: it plans the work. Use “Set up”.", setup_needed=True)
                 self._emit_setup_status()
                 return
-            extra = {"plan_gate": True} if self.plan_first else {}
-            result = self.run_fn(text, self.frontier_model, cli_provider=self.cli_provider, hooks=self._hooks(), conversation=self.conversation, workspace=workspace, image=image, **extra)
+            extra = {"plan_gate": True} if self.plan_first or self._local_planner() else {}
+            build = getattr(self, "_stepwise", None)
+            self._stepwise = None
+            if build is not None:
+                result = self._build_stepwise(build[0], workspace, start_at=build[1], done=build[2])
+            else:
+                result = self.run_fn(text, self.frontier_model, cli_provider=self.cli_provider, hooks=self._hooks(), conversation=self.conversation, workspace=workspace, image=image, **extra)
             plan_pending = bool(getattr(result.stats, "plan_pending", False))
             # Auto-approve covers the plan too (reported: "auto approve is not being honored, it is asking
             # everything"): the plan is still shown first, then the work goes ahead without waiting.
@@ -957,8 +1000,8 @@ class StdioServer:
             self._plan_pending = plan_pending
             if plan_pending:
                 self._plan_answer = result.answer
-            if not plan_pending:
-                self._set_plan_approved(False)  # the next request is planned afresh
+            # The approval stays until a new request arrives (see is_continuation): a follow-up such as
+            # "yes" or "try another way" carries on with the approved plan.
             self.emit("run_finished", answer=result.answer, stats=_jsonable_stats(result.stats), plan_pending=plan_pending and not auto_plan)
             if auto_plan:
                 self._auto_plan_next = True
@@ -1171,9 +1214,91 @@ class StdioServer:
         self._plan_pending = False
         self._set_plan_approved(True)
         self.emit("plan_approved")
-        if steps := plan_steps(getattr(self, "_plan_answer", "")):
+        plan = getattr(self, "_plan_answer", "")
+        if steps := plan_steps(plan):
             self._on_todos(steps)  # the Plan panel shows the approved steps straight away
+        if self._stepwise_wanted(plan):
+            # An open-weight planner builds the plan one step at a time, each with a small fresh
+            # context (stepwise.py), instead of one long run that grows slower and loses the thread.
+            self._stepwise = (plan, 1, [])
+            self._begin_run(STEPWISE_TEXT)
+            return
         self._begin_run(APPROVED_TEXT)
+
+    def _local_planner(self) -> bool:
+        return bool(self.frontier_model) and self.frontier_model.startswith(local_transport.PREFIXES)
+
+    def _stepwise_wanted(self, plan: str) -> bool:
+        mode = os.environ.get(STEPWISE_ENV_VAR, "").strip().lower()
+        if mode in ("off", "0", "no"):
+            return False
+        wanted = mode in ("on", "always", "1", "yes") or self._local_planner()
+        return wanted and len(stepwise.parse(plan)) >= stepwise.MIN_STEPS
+
+    def _build_stepwise(self, plan: str, workspace, start_at: int = 1, done: list | None = None) -> RunResult:
+        """Build an approved plan step by step (stepwise.run_plan): each step is its own short run with a
+        fresh conversation (the plan, what's done, this step), independent steps side by side. The
+        Plan panel follows each step; the main conversation gets one summary of the whole build, so a
+        follow-up ("continue", "fix step 3") knows what happened. A step that still fails after one
+        retry stops the build, and "continue" resumes from it."""
+        base = self.conversation
+        total = RunStats()
+        steps = stepwise.parse(plan)
+        todos = {s.number: {"content": s.title, "status": "completed" if s.number < start_at else "pending"} for s in steps}
+        todos_lock = threading.Lock()
+
+        def show(step, state, text) -> None:
+            with todos_lock:
+                todos[step.number]["status"] = "completed" if state == "completed" else ("pending" if state == "failed" else "in_progress")
+                self._on_todos([todos[n] for n in sorted(todos)])
+            if state == "in_progress":
+                self.emit("system_text", text=f"Step {step.number} of {len(steps)}: {step.title}")
+            elif state == "completed":
+                self.emit("system_text", text=f"✓ Step {step.number} done. {text}")
+            elif state == "failed":
+                self.emit("system_text", text=f"✕ Step {step.number} didn't work: {text}")
+
+        def run_step(step, task_text, parallel) -> RunResult:
+            if self._cancel.is_set():
+                raise Cancelled("Stopped.")
+            conv = Conversation(project_snapshot=base.project_snapshot, brief=base.brief, facts=base.facts,
+                                memory=base.memory, plan_approved=True)
+            hooks = self._hooks()
+            hooks.on_todos = None  # the Plan panel shows the plan's steps, not each step's own sub-list
+            hooks.on_answer_text = None  # each step's answer is reported as one line instead
+            if parallel:
+                hooks.on_token = None  # two writers' streams interleaved would be unreadable
+            result = self.run_fn(task_text, self.frontier_model, cli_provider=self.cli_provider, hooks=hooks,
+                                 conversation=conv, workspace=workspace, plan_gate=False)
+            _add_stats(total, getattr(result, "stats", None))
+            return result
+
+        try:
+            results, left = stepwise.run_plan(plan, run_step, show, is_cancel=lambda e: isinstance(e, Cancelled),
+                                              start_at=start_at, done=done)
+        except BaseException as exc:
+            if not getattr(exc, "stats", None):
+                try:
+                    exc.stats = total
+                except AttributeError:
+                    pass
+            raise
+        finished = (done or []) + [r for r in results if r.ok]
+        failed = next((r for r in results if not r.ok), None)
+        lines = [f"✓ {r.step.number}. {r.step.title} — {r.summary}" for r in finished]
+        if failed is None:
+            answer = f"Built the plan: all {len(steps)} steps are done.\n\n" + "\n".join(lines)
+            self._stepwise_resume = None
+        else:
+            lines.append(f"✕ {failed.step.number}. {failed.step.title} — {failed.error}")
+            lines += [f"○ {s.number}. {s.title} (not started)" for s in left]
+            answer = (f"Stopped at step {failed.step.number} of {len(steps)}: it still failed after a second try. "
+                      "Nothing was built on top of it. Say \"continue\" to retry it, or tell me what to change.\n\n" + "\n".join(lines))
+            self._stepwise_resume = (plan, failed.step.number, finished)
+        if base.messages:
+            base.messages.append({"role": "user", "content": STEPWISE_TEXT})
+            base.messages.append({"role": "assistant", "content": answer})
+        return RunResult(answer=answer, stats=total)
 
     def _handle_midrun_message(self, text: str, image: dict | None) -> None:
         """A message sent while a task runs. A nudge or question reaches the running
@@ -1296,6 +1421,14 @@ class StdioServer:
                         self._approve_plan()
                         return True
                     self._plan_pending = False
+                elif getattr(self, "_stepwise_resume", None) and _APPROVAL.match(text):
+                    # "continue" after a step-by-step build stopped: retry from the step that failed
+                    self._stepwise, self._stepwise_resume = self._stepwise_resume, None
+                    self._begin_run(text, image)
+                    return True
+                elif getattr(self.conversation, "plan_approved", False) and not is_continuation(text):
+                    self._set_plan_approved(False)  # a new request: plan it afresh
+                    self._stepwise_resume = None
                 self._begin_run(text, image)
         elif message_type == "plan_response":
             if message.get("action") == "approve":

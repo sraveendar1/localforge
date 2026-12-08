@@ -142,9 +142,18 @@ class _Message:
     def model_dump(self) -> dict:
         # Rendered back into the transcript; tool_calls are replayed as text
         # because a CLI has no native assistant-tool_call message type.
+        # Replayed in the very JSON shape the model must answer in. The old "[requested: name(args)]"
+        # text was copied back by small local models as their *answer* (seen: a plan that read
+        # "[requested: edit_file({...})]"), so the transcript now only ever shows the real protocol.
         if self.tool_calls:
-            calls = ", ".join(f"{c.function.name}({c.function.arguments})" for c in self.tool_calls)
-            return {"role": "assistant", "content": f"[requested: {calls}]"}
+            calls = []
+            for c in self.tool_calls:
+                try:
+                    args = json.loads(c.function.arguments or "{}")
+                except (TypeError, ValueError):
+                    args = {}
+                calls.append({"name": c.function.name, "arguments": args})
+            return {"role": "assistant", "content": json.dumps({"tool_calls": calls})}
         return {"role": "assistant", "content": self.content or ""}
 
 
@@ -404,6 +413,9 @@ def _model_usage(per_model) -> _Usage | None:
     return _Usage(prompt_tokens=prompt, completion_tokens=completion)
 
 
+_LABEL = re.compile(r'^\s*"?final[_ ]answer"?\s*[:=]\s*"?', re.I)
+
+
 def message_from_reply(raw: str) -> _Message:
     """Turn a model's JSON decision ({"tool_calls": [...]} or
     {"final_answer": ...}) into the LiteLLM-shaped message the orchestrator
@@ -412,8 +424,9 @@ def message_from_reply(raw: str) -> _Message:
     decision = _extract_json(raw)
     if decision is None:
         # Couldn't parse a decision -- treat the text as the final answer
-        # rather than failing the whole run.
-        message = _Message(content=raw, tool_calls=None)
+        # rather than failing the whole run. Small models often write the key as a label
+        # ("final_answer: Here's the content...", seen live); that label isn't for the user.
+        message = _Message(content=_LABEL.sub("", raw.strip(), count=1), tool_calls=None)
     elif decision.get("tool_calls"):
         calls = []
         for i, call in enumerate(decision["tool_calls"]):
