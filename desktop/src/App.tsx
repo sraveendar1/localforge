@@ -24,7 +24,7 @@ import { GettingStarted } from "./GettingStarted";
 import { OllamaSetup } from "./OllamaSetup";
 import { SignInLink } from "./SignInLink";
 import { VoiceButton } from "./VoiceButton";
-import { addRecentFolder, loadRecentFolders } from "./recentFolders";
+import { addRecentFolder, loadRecentFolders, removeRecentFolders } from "./recentFolders";
 import type { ChatState } from "./state";
 import { SignInBanner } from "./SignInBanner";
 import { SessionHelp } from "./SessionHelp";
@@ -36,6 +36,7 @@ import "./App.css";
 function App() {
   const [chat, setChat] = useState<ChatState>(initialState);
   const [folder, setFolder] = useState<string | null>(null);
+  const [missingFolder, setMissingFolder] = useState<string | null>(null);  // a project that was opened but no longer exists
   const [input, setInput] = useState("");
   const [slashActive, setSlashActive] = useState(0);
   const [leftNavOpen, setLeftNavOpen] = useState(() => loadPanelOpen("left", false));
@@ -92,6 +93,7 @@ function App() {
       return;
     }
     if (id === "open_folder") openFolder();
+    else if (id === "close_folder") { if (folder) closeFolder(); else setNotice("No project is open in this window."); }
     else if (id === "new_window") invoke("new_window").catch(err => setNotice(String(err)));
     else if (id === "connectors") setConnectorsOpen(true);
     else if (id === "llm_upgrades") setUpgradesOpen(true);
@@ -133,7 +135,49 @@ function App() {
     []
   );
 
+  // A project folder that was deleted, moved or renamed: say so plainly, drop it from Projects,
+  // and leave this window ready to open another (no backend is started for it).
+  function folderGone(dir: string) {
+    invoke("stop_session").catch(() => {});
+    setFolder(null);
+    setChat({ ...initialState });
+    setMissingFolder(dir);
+    setRecentFolders(r => removeRecentFolders([dir], r));
+  }
+
+  // Closes the project in this window (the files stay where they are); asks first if a task is running.
+  async function closeFolder() {
+    if (!folder) return;
+    if (chat.running) {
+      const ok = await ask("A task is still running. Close the project anyway? The task will be stopped.", { title: "Close project?", kind: "warning" }).catch(() => true);
+      if (!ok) return;
+    }
+    await invoke("stop_session").catch(() => {});
+    setFolder(null);
+    setChat({ ...initialState });
+    setMissingFolder(null);
+    setWizardEdit(false);
+    refreshOpenWindows();
+  }
+
+  // Deleted folders leave the Projects list on their own (checked when the window opens and every
+  // so often, since a folder can be deleted while the app is open).
+  const pruneMissing = useCallback(() => {
+    const list = loadRecentFolders();
+    if (list.length === 0) return;
+    invoke<boolean[]>("folders_exist", { folders: list }).then(exists => {
+      const gone = list.filter((_, i) => exists[i] === false);
+      if (gone.length) setRecentFolders(r => removeRecentFolders(gone, r));
+    }).catch(() => {});
+  }, []);
+  useEffect(() => { pruneMissing(); const t = setInterval(pruneMissing, 15000); return () => clearInterval(t); }, [pruneMissing]);
+
   async function startSessionForFolder(dir: string) {
+    setMissingFolder(null);
+    try {
+      const [exists] = await invoke<boolean[]>("folders_exist", { folders: [dir] });
+      if (exists === false) return folderGone(dir);
+    } catch { /* not in the desktop shell: carry on */ }
     // Another window may already have it: that window is brought forward and told; this one stays as it is.
     try {
       if (await invoke<boolean>("folder_open_elsewhere", { folder: dir })) {
@@ -150,7 +194,10 @@ function App() {
       // (.localforge/models.json), else the user's defaults. Carrying the
       // last folder's model over would override the next folder's own.
       await invoke<string>("start_session", { folder: dir, model: null });
-    } catch (err) { setChat(s => addError(s, String(err))); }
+    } catch (err) {
+      if (String(err).startsWith("folder_missing")) return folderGone(dir);
+      setChat(s => addError(s, String(err)));
+    }
   }
 
   // Each window is named after its project, and knows which projects are open in windows (for the list).
@@ -391,6 +438,8 @@ function App() {
           currentFolder={folder}
           onSelectFolder={startSessionForFolder}
           onOpenInNewWindow={openInNewWindow}
+          onRemoveFolder={f => setRecentFolders(r => removeRecentFolders([f], r))}
+          onCloseFolder={closeFolder}
           openElsewhere={openElsewhere}
           onOpenDialog={openFolder}
           frontier={chat.model}
@@ -416,7 +465,26 @@ function App() {
                 <p className="max-w-md text-xs text-mx-muted">A project can be open in only one window at a time. Switch to that window, or close it and try again.</p>
                 <button type="button" className="rounded-sm border border-mx-mid px-3 py-1 text-xs text-mx-green hover:border-mx-bright" onClick={openFolder}>Open a different folder…</button>
               </div>
-            ) : !folder ? <div className="flex h-full items-center justify-center text-mx-muted">Open a folder to start.</div> : !chat.connected && !chat.trustRequired && chat.messages.length === 0 ? (
+            ) : !folder ? (
+              <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center" data-testid="no-folder">
+                {missingFolder ? (
+                  <>
+                    <h1 className="text-sm font-semibold uppercase tracking-widest text-mx-amber glow">That folder isn't there any more</h1>
+                    <p className="max-w-md break-all font-mono text-xs text-mx-muted" data-testid="missing-folder">{missingFolder}</p>
+                    <p className="max-w-md text-xs text-mx-mid">It may have been deleted, moved or renamed. It was taken off your Projects list. If it was moved, open it from its new place.</p>
+                  </>
+                ) : (
+                  <>
+                    <h1 className="text-sm font-semibold uppercase tracking-widest text-mx-bright glow">No project open</h1>
+                    <p className="max-w-md text-xs text-mx-mid">Open a project folder to start, or pick one from Projects on the left.</p>
+                  </>
+                )}
+                <button type="button" onClick={openFolder} data-testid="open-folder-cta"
+                  className="rounded-sm border border-mx-green px-4 py-2 text-sm font-semibold text-mx-green hover:text-mx-bright">
+                  {missingFolder ? "Open another folder…" : "Open a folder…"}
+                </button>
+              </div>
+            ) : !chat.connected && !chat.trustRequired && chat.messages.length === 0 ? (
               <BackendStatus
                 folder={folder}
                 log={chat.backendLog}

@@ -1,6 +1,6 @@
 [package]
 name = "desktop"
-version = "20261208.8.0"
+version = "20261208.9.0"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"

@@ -87,3 +87,20 @@ def untrust(folder: Path) -> bool:
         folders.remove(folder)
         locks.atomic_write(_file(), json.dumps(sorted(folders), indent=2) + "\n")
     return True
+
+
+def forget_missing() -> list[str]:
+    """Drop trusted folders that no longer exist (deleted, moved or renamed), so the list doesn't
+    keep growing with dead entries. A folder on a drive that's only unplugged is dropped too; it is
+    simply asked about again when it's next opened. Returns what was removed; never raises."""
+    from localforge import locks
+
+    try:
+        with locks.config_lock():
+            folders = trusted_folders()
+            gone = [f for f in folders if not Path(f).is_dir()]
+            if gone:
+                locks.atomic_write(_file(), json.dumps(sorted(set(folders) - set(gone)), indent=2) + "\n")
+            return gone
+    except Exception:  # noqa: BLE001 - housekeeping must never stop the app
+        return []

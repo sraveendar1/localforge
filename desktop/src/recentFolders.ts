@@ -23,3 +23,14 @@ export function addRecentFolder(path: string, existing: string[]): string[] {
   }
   return next;
 }
+
+export function removeRecentFolders(paths: string[], existing: string[]): string[] {
+  const drop = new Set(paths);
+  const next = existing.filter(f => !drop.has(f));
+  try {
+    localStorage.setItem(KEY, JSON.stringify(next));
+  } catch {
+    // storage unavailable: the list just isn't saved
+  }
+  return next;
+}

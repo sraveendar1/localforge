@@ -2685,6 +2685,7 @@ class StdioServer:
 def serve_stdio(root: Path, frontier_model: str, cli_provider: str | None = None, auto_approve: bool = False, stream_output: bool = False, model_explicit: bool = False) -> None:
     real_stdout = sys.stdout
     sys.stdout = sys.stderr
+    trust.forget_missing()  # deleted project folders don't stay on the trusted list
     # One backend per project folder: a second window on the same folder is told so instead of
     # sharing (and corrupting) its memory and settings. The lock is released when this process ends.
     try:

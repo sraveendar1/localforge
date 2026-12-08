@@ -16,6 +16,8 @@ export function LeftNav({
   currentFolder,
   onSelectFolder,
   onOpenInNewWindow,
+  onRemoveFolder,
+  onCloseFolder,
   openElsewhere,
   onOpenDialog,
   frontier,
@@ -40,6 +42,8 @@ export function LeftNav({
   currentFolder: string | null;
   onSelectFolder: (path: string) => void;
   onOpenInNewWindow: (path: string) => void;
+  onRemoveFolder: (path: string) => void;  // drops it from this list only; nothing on disk is touched
+  onCloseFolder: () => void;                // closes the project open in this window
   openElsewhere: string[];
   onOpenDialog: () => void;
   frontier: string;
@@ -102,6 +106,18 @@ export function LeftNav({
                           className="shrink-0 rounded-sm border border-mx-dim px-1.5 py-0.5 text-[10px] text-mx-mid hover:border-mx-mid hover:text-mx-bright"
                         >
                           ⧉ New window
+                        </button>
+                      )}
+                      {current ? (
+                        <button type="button" title="Close this project (the files stay where they are)" data-testid="close-folder" onClick={onCloseFolder}
+                          className="shrink-0 rounded-sm border border-mx-dim px-1.5 py-0.5 text-[10px] text-mx-mid hover:border-mx-mid hover:text-mx-bright">
+                          Close
+                        </button>
+                      ) : !openElsewhere.includes(f.toLowerCase()) && (
+                        <button type="button" title="Remove from this list (the folder isn't touched)" aria-label={`Remove ${f.split(/[\\/]/).filter(Boolean).pop() || f} from the list`} data-testid="remove-folder"
+                          onClick={() => onRemoveFolder(f)}
+                          className="shrink-0 rounded-sm px-1 text-mx-muted opacity-60 hover:text-mx-bright group-hover:opacity-100">
+                          ✕
                         </button>
                       )}
                     </li>

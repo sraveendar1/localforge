@@ -217,6 +217,12 @@ async fn start_session(
 ) -> Result<String, String> {
     let label = window.label().to_string();
 
+    // A project folder that was deleted, moved or renamed since: say so in words the page can act on
+    // ("folder_missing:"), instead of starting a backend that fails on its first step.
+    if !std::path::Path::new(&folder).is_dir() {
+        return Err(format!("folder_missing:{folder}"));
+    }
+
     // One session per project: if another window has this folder, go there and say so, and leave
     // this window as it was.
     if let Some(other) = window_with(&open_folders(&state), &folder, Some(&label)) {
@@ -281,6 +287,12 @@ fn send_message(window: tauri::WebviewWindow, state: State<'_, AppState>, messag
     let line = format!("{}\n", message.replace('\n', " "));
     session.child.write(line.as_bytes()).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// Which of these folders still exist (for marking deleted ones in the recent-projects list).
+#[tauri::command]
+fn folders_exist(folders: Vec<String>) -> Vec<bool> {
+    folders.iter().map(|f| std::path::Path::new(f).is_dir()).collect()
 }
 
 #[tauri::command]
@@ -354,10 +366,12 @@ fn build_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::men
 
     let open_folder = MenuItemBuilder::with_id("open_folder", "Open Folder…").accelerator("CmdOrCtrl+O").build(app)?;
     let new_window = MenuItemBuilder::with_id("new_window", "New Window").accelerator("CmdOrCtrl+Shift+N").build(app)?;
+    let close_folder = MenuItemBuilder::with_id("close_folder", "Close Folder").build(app)?;
     let connectors = MenuItemBuilder::with_id("connectors", "Connectors…").build(app)?;
     let upgrades = MenuItemBuilder::with_id("llm_upgrades", "LLM Upgrades…").build(app)?;
     let file = SubmenuBuilder::new(app, "File")
         .item(&open_folder)
+        .item(&close_folder)
         .item(&new_window)
         .separator()
         .item(&connectors)
@@ -437,7 +451,8 @@ pub fn run() {
             new_window,
             open_project_window,
             open_windows,
-            folder_open_elsewhere
+            folder_open_elsewhere,
+            folders_exist
         ])
         .on_window_event(|window, event| {
             // A closed window takes only its own backend with it.
