@@ -152,3 +152,45 @@ def test_setup_plan_lists_a_shared_model_once():
     text = console.export_text()
     assert text.count("qwen2.5-coder:7b") == 1
     assert "qwen2.5-coder:7b (coding, docs, general, ~4.7 GB)" in text
+
+
+# --- reported: "I don't see a big performance change with the new Mac" -------------------
+
+M4_MAX_64 = HardwareProfile(
+    os="Darwin", arch="arm64", cpu_cores=16, ram_gb=64, free_disk_gb=500,
+    gpus=[GPU(name="Apple M4 Max", vram_gb=48, backend="metal")], memory_bandwidth_gbps=546,
+)
+
+
+def test_a_64gb_m4_max_reads_memory_at_the_full_chips_speed():
+    from localforge.hardware import apple_bandwidth
+
+    assert apple_bandwidth("Apple M4 Max", 64) == 546
+    assert apple_bandwidth("Apple M4 Max", 36) == 410  # the binned chip only comes with 36 GB
+    assert apple_bandwidth("Apple M4 Pro", 64) == 273
+
+
+def test_the_picked_text_models_fit_in_memory_together():
+    from localforge.catalog import recommendations, resident_capacity_gb, running_gb
+
+    recs = recommendations(M4_MAX_64)
+    distinct = {recs[m].name: recs[m] for m in ("coding", "docs", "general")}
+    assert sum(running_gb(e) for e in distinct.values()) <= resident_capacity_gb(M4_MAX_64)
+    assert recs["coding"].name == "qwen3-coder:30b"
+
+
+def test_at_run_time_the_local_planner_counts_and_takes_over_what_doesnt_fit(monkeypatch):
+    from localforge import config
+    from localforge.tools import Dispatcher
+
+    installed = {"gemma3:27b", "qwen3-coder:30b", "mistral-small3.2:24b"}
+    monkeypatch.setenv(config.FRONTIER_MODEL_ENV_VAR, "ollama/gemma3:27b")
+    d = Dispatcher(M4_MAX_64, installed=installed)
+    picks = {m: d.resolve(m).name for m in ("coding", "docs", "general")}
+    assert picks == {"coding": "qwen3-coder:30b", "docs": "gemma3:27b", "general": "gemma3:27b"}  # two models loaded, not three
+
+
+def test_setup_never_drops_an_installed_model_for_sharing():
+    # what to keep on disk is unchanged: only which one runs is
+    picks = _picks(M4_16, {"qwen2.5-coder:7b", "llama3.1:8b"})
+    assert picks["docs"] == "llama3.1:8b"

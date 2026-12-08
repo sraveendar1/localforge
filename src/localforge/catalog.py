@@ -285,22 +285,52 @@ TEXT_MODALITIES = ("coding", "docs", "general")
 
 
 def share_text_model(
-    picks: dict[str, ModelEntry | None], hw: HardwareProfile, installed: set[str] | None = None
+    picks: dict[str, ModelEntry | None], hw: HardwareProfile, installed: set[str] | None = None,
+    planner: ModelEntry | None = None, share_installed: bool = False,
 ) -> dict[str, ModelEntry | None]:
-    """On a machine that can't hold two of the picked text models at once,
-    use one model for all text work: the coding pick (a coder writes docs
-    and summaries well enough). Otherwise every switch between coding and
-    docs unloads one model and reloads the other, and the downloads double
-    for little gain. Picks already on disk are left alone."""
+    """The text models picked must fit in memory *together*, or every switch
+    between coding, docs and general work unloads one model and loads another
+    (tens of seconds for a 20 GB model). Where they don't, the coding pick
+    does that work too (a coder writes docs and summaries well enough).
+
+    Counted as a set, not in pairs: a 64 GB Mac used to get qwen3-coder:30b,
+    mistral-small3.2:24b and gemma3:27b -- each pair fitted, all three
+    (~61 GB) didn't, so they kept evicting each other (reported: "I don't see
+    a big performance change with the new Mac"). For setup and upgrades
+    (what to keep on disk) an installed pick is left alone; at run time
+    (`share_installed`, tools.Dispatcher) it's shared too, but only with a
+    model that's installed as well, so this never downloads.
+
+    `planner` is a local orchestrator: it stays loaded for the whole task, so
+    it's counted first, and it's the one that takes over a role that doesn't
+    fit (it's in memory already)."""
     coder = picks.get("coding")
     if coder is None:
         return picks
     budget = resident_capacity_gb(hw)
     shared = dict(picks)
+    used, loaded = 0.0, set()
+    if planner is not None:
+        used, loaded = running_gb(planner), {planner.name}
+    if coder.name not in loaded:
+        used += running_gb(coder)
+        loaded.add(coder.name)
+    fallback = planner or coder
     for modality in TEXT_MODALITIES:
         other = picks.get(modality)
-        if modality == "coding" or other is None or other.name == coder.name or other.name in (installed or ()):
+        if modality == "coding" or other is None:
             continue
-        if running_gb(coder) + running_gb(other) > budget:
-            shared[modality] = coder
+        if other.name in loaded:
+            continue
+        if used + running_gb(other) <= budget:
+            used += running_gb(other)
+            loaded.add(other.name)
+            continue
+        on_disk = installed is not None and other.name in installed
+        fallback_on_disk = installed is None or fallback.name in installed
+        if not on_disk or (share_installed and fallback_on_disk):
+            shared[modality] = fallback
+        else:
+            used += running_gb(other)  # kept (no download), and it does take memory
+            loaded.add(other.name)
     return shared

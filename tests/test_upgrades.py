@@ -41,7 +41,7 @@ def _plan(hw, installed, managed=None, keep=frozenset()):
 
 def test_a_better_model_that_fits_replaces_the_installed_one():
     plan = _plan(M4_PRO_48, {"qwen2.5-coder:7b"})
-    assert [(u.old, u.new.name, u.modalities) for u in plan.upgrades] == [("qwen2.5-coder:7b", "qwen3-coder:30b", ["coding"])]
+    assert [(u.old, u.new.name, u.modalities) for u in plan.upgrades] == [("qwen2.5-coder:7b", "qwen3-coder:30b", ["coding", "general"])]  # it does General work too: three models wouldn't fit together
     assert plan.remove == ["qwen2.5-coder:7b"]  # superseded, and localforge installed it
     assert plan.download_gb == pytest.approx(18.6)
     assert plan.freed_gb == pytest.approx(4.7)

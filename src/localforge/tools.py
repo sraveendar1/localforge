@@ -26,7 +26,7 @@ from localforge.backends.ollama import (
     max_context,
     prompt_budget,
 )
-from localforge.catalog import ModelEntry, best_match, candidates, context_limit, load_catalog
+from localforge.catalog import ModelEntry, NoFittingModelError, best_match, candidates, context_limit, load_catalog, share_text_model
 from localforge.hardware import HardwareProfile
 
 # Called right before a subtask is handed to a local model, so callers (the
@@ -567,6 +567,41 @@ class Dispatcher:
                 return modality
         raise ValueError(f"Unknown tool: {tool_name}")
 
+    def _automatic_pick(self, modality: str) -> ModelEntry:
+        """The automatic model for a role: best_match(), then the same "they must fit in memory
+        together" rule setup uses (catalog.share_text_model), so at run time a docs step doesn't
+        evict the coder that the next step needs again."""
+        entry = best_match(modality, self.hardware, self.catalog, installed=self.installed)
+        if modality not in TEXT_MODALITIES:
+            return entry
+        picks = {}
+        for other in TEXT_MODALITIES:
+            if other == modality:
+                picks[other] = entry
+                continue
+            target = delegate_target.get(other)
+            if target.kind != "auto":
+                continue  # a role the user pinned elsewhere isn't ours to share
+            try:
+                picks[other] = best_match(other, self.hardware, self.catalog, installed=self.installed)
+            except NoFittingModelError:
+                picks[other] = None
+        if picks.get("coding") is None:
+            return entry
+        return share_text_model(picks, self.hardware, self.installed, planner=self._local_planner(), share_installed=True).get(modality) or entry
+
+    def _local_planner(self) -> ModelEntry | None:
+        """The local orchestrator's catalog entry, when the planner is a local model this machine has."""
+        from localforge import config
+
+        model = os.environ.get(config.FRONTIER_MODEL_ENV_VAR, "")
+        if not model.startswith(("ollama/", "ollama_chat/")):
+            return None
+        name = model.split("/", 1)[1]
+        if self.installed is not None and name not in self.installed:
+            return None
+        return next((e for e in self.catalog if e.name == name and e.runtime == "ollama"), None)
+
     def resolve(self, modality: str) -> ModelEntry:
         if modality not in self._resolved_models:
             target = delegate_target.get(modality)
@@ -599,7 +634,7 @@ class Dispatcher:
                     min_vram_gb=0, min_ram_gb=0, disk_gb=0, quality_tier=0,
                 )
             else:
-                entry = best_match(modality, self.hardware, self.catalog, installed=self.installed)
+                entry = self._automatic_pick(modality)
                 if self.installed is not None and entry.name not in self.installed and modality in TEXT_MODALITIES:
                     # Nothing installed for this modality: an installed model of
                     # another text modality can do the job (a coder writes a fine

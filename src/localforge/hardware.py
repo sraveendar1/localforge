@@ -89,14 +89,24 @@ _APPLE_BANDWIDTH = {
 }
 
 
-def apple_bandwidth(brand: str) -> float | None:
-    """e.g. "Apple M4 Pro" -> 273. None for a chip not in the table."""
+# The full Max chips (more GPU cores, more bandwidth) are the only ones sold
+# with this much memory or more; the binned ones top out at 36 GB.
+_APPLE_FULL_MAX = {"M3 Max": 400, "M4 Max": 546}
+_FULL_MAX_FROM_GB = 48
+
+
+def apple_bandwidth(brand: str, ram_gb: float | None = None) -> float | None:
+    """e.g. "Apple M4 Pro" -> 273. None for a chip not in the table. With
+    `ram_gb`, a Max chip with 48 GB or more counts as the full chip (a 64 GB
+    M4 Max reads memory at 546 GB/s, not the binned 410)."""
     import re
 
     match = re.search(r"\b(M\d+)(?:\s+(Pro|Max|Ultra))?\b", brand)
     if not match:
         return None
     chip = match.group(1) + (f" {match.group(2)}" if match.group(2) else "")
+    if ram_gb is not None and ram_gb >= _FULL_MAX_FROM_GB and chip in _APPLE_FULL_MAX:
+        return _APPLE_FULL_MAX[chip]
     return _APPLE_BANDWIDTH.get(chip) or _APPLE_BANDWIDTH.get(match.group(1))
 
 
@@ -109,7 +119,7 @@ def _detect_free_disk_gb() -> float:
 def detect_hardware() -> HardwareProfile:
     ram_gb = round(psutil.virtual_memory().total / (1024**3), 1)
     gpus = _detect_nvidia_gpus() or _detect_apple_silicon_gpu(ram_gb)
-    bandwidth = apple_bandwidth(gpus[0].name) if gpus and gpus[0].backend == "metal" else None
+    bandwidth = apple_bandwidth(gpus[0].name, ram_gb) if gpus and gpus[0].backend == "metal" else None
     return HardwareProfile(
         os=platform.system(),
         arch=platform.machine(),
