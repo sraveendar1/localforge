@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Connector, GitStatus } from "./state";
+import type { Connector, GitStatus, GithubRepo } from "./state";
 import { openLink } from "./RichText";
 
 type Result = { id: string; ok: boolean; message: string; n: number } | null;
@@ -10,13 +10,14 @@ function statusLine(s?: GitStatus): string {
   const parts = [`branch ${s.branch}`];
   if (s.changes) parts.push(`${s.changes} changed file${s.changes === 1 ? "" : "s"}`);
   if (s.ahead) parts.push(`${s.ahead} commit${s.ahead === 1 ? "" : "s"} not pushed`);
-  if (!s.changes && !s.ahead) parts.push("up to date");
+  if (s.behind) parts.push(`${s.behind} new on GitHub`);
+  if (!s.changes && !s.ahead && !s.behind) parts.push("up to date");
   return parts.join(" · ");
 }
 
 // Right panel: only the connectors switched on for this project folder.
-export function ActiveConnectors({ items, onManage, onUpload, busy }: {
-  items: Connector[]; onManage: () => void; onUpload: () => void; busy: boolean;
+export function ActiveConnectors({ items, onManage, onUpload, onPull, busy }: {
+  items: Connector[]; onManage: () => void; onUpload: () => void; onPull?: () => void; busy: boolean;
 }) {
   const active = items.filter(c => c.enabled);
   return (
@@ -34,8 +35,14 @@ export function ActiveConnectors({ items, onManage, onUpload, busy }: {
               <div className="mt-0.5 text-mx-muted">{statusLine(c.status)}</div>
               {c.auto_upload && <div className="text-mx-muted">Asks to upload after each task</div>}
               {c.id === "github" && c.connected && c.status?.is_repo && (
-                <button type="button" disabled={busy} onClick={onUpload} data-testid="connector-quick-upload"
-                  className="mt-1.5 rounded-sm border border-mx-green px-2 py-0.5 text-mx-green hover:text-mx-bright disabled:opacity-50">Review &amp; push…</button>
+                <div className="mt-1.5 flex gap-2">
+                  <button type="button" disabled={busy} onClick={onUpload} data-testid="connector-quick-upload"
+                    className="rounded-sm border border-mx-green px-2 py-0.5 text-mx-green hover:text-mx-bright disabled:opacity-50">Review &amp; push…</button>
+                  {onPull && c.status?.remote && (
+                    <button type="button" disabled={busy} onClick={onPull} data-testid="connector-quick-pull"
+                      className="rounded-sm border border-mx-mid px-2 py-0.5 text-mx-mid hover:text-mx-bright disabled:opacity-50">Pull</button>
+                  )}
+                </div>
               )}
             </li>
           ))}
@@ -79,10 +86,47 @@ function CreateRepo({ suggested, busy, disabled, onCreate }: {
   );
 }
 
-// The Connectors dialog (opened from the top bar): connect an account once, then choose per project.
-export function ConnectorsDialog({ items, result, send, onClose, running }: {
-  items: Connector[]; result: Result; send: (o: object) => void; onClose: () => void; running: boolean;
+// A folder that isn't on GitHub yet: link it to a repository that already exists there (yours, or one
+// shared with you), which brings its files down; push and pull work from then on.
+function LinkRepo({ repos, busy, disabled, send, onLink }: {
+  repos: { ok: boolean; repos: GithubRepo[]; message: string } | null; busy: boolean; disabled: boolean;
+  send: (o: object) => void; onLink: (repo: string) => void;
 }) {
+  const [query, setQuery] = useState("");
+  useEffect(() => { send({ type: "github_repos_request" }); /* eslint-disable-next-line */ }, []);
+  const q = query.trim().toLowerCase();
+  const typed = /github\.com[:/]|^[\w.-]+\/[\w.-]+$/.test(query.trim());
+  const shown = (repos?.repos ?? []).filter(r => !q || r.full_name.toLowerCase().includes(q.replace(/^https?:\/\/github\.com\//, ""))).slice(0, 8);
+  return (
+    <div className="rounded-sm border border-mx-dim bg-mx-bg p-2 text-xs" data-testid="link-repo">
+      <div className="text-mx-muted">Pick one of your repositories, or paste its GitHub address. Its files come down into this folder; anything already here stays, as changes you can review and push.</div>
+      <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Search, or paste https://github.com/owner/name" data-testid="link-repo-input"
+        className="mt-2 w-full rounded-sm border border-mx-dim bg-mx-panel2 px-2 py-1 text-sm text-mx-bright" />
+      {repos === null && <div className="mt-1 text-mx-muted">Loading your repositories…</div>}
+      {repos && !repos.ok && <div className="mt-1 text-mx-red">{repos.message}</div>}
+      <ul className="mt-1 max-h-48 overflow-y-auto">
+        {shown.map(r => (
+          <li key={r.full_name} className="flex items-center gap-2 py-0.5">
+            <span className="min-w-0 flex-1 truncate text-mx-mid" title={r.description}>{r.full_name} <span className="text-mx-muted">· {r.private ? "private" : "public"} · {r.default_branch}</span></span>
+            <button type="button" disabled={busy || disabled} onClick={() => onLink(r.full_name)} data-testid={`link-${r.full_name}`}
+              className="shrink-0 rounded-sm border border-mx-green px-2 py-0.5 text-mx-green hover:text-mx-bright disabled:opacity-40">Link</button>
+          </li>
+        ))}
+      </ul>
+      {typed && !shown.some(r => query.includes(r.full_name)) && (
+        <button type="button" disabled={busy || disabled} onClick={() => onLink(query.trim())} data-testid="link-typed"
+          className="mt-1 rounded-sm border border-mx-green px-2 py-0.5 text-mx-green hover:text-mx-bright disabled:opacity-40">{busy ? "Linking…" : `Link ${query.trim()}`}</button>
+      )}
+    </div>
+  );
+}
+
+// The Connectors dialog (opened from the top bar): connect an account once, then choose per project.
+export function ConnectorsDialog({ items, result, send, onClose, running, repos }: {
+  items: Connector[]; result: (Result & { needsMerge?: boolean }) | null; send: (o: object) => void; onClose: () => void; running: boolean;
+  repos?: { ok: boolean; repos: GithubRepo[]; message: string } | null;
+}) {
+  const [linkMode, setLinkMode] = useState<"new" | "existing">("existing");
   const [token, setToken] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState("");
@@ -123,8 +167,21 @@ export function ConnectorsDialog({ items, result, send, onClose, running }: {
             ) : (
               <div className="mt-2 space-y-2">
                 {c.id === "github" && !(c.status?.is_repo && c.status?.remote) && !c.status?.error && (
-                  <CreateRepo suggested={c.suggested_name ?? ""} busy={busy === "create"} disabled={running}
-                    onCreate={(name, isPrivate) => { setBusy("create"); send({ type: "connector_create_repo", name, private: isPrivate }); }} />
+                  <div className="space-y-2">
+                    <div className="flex overflow-hidden rounded-sm border border-mx-dim text-xs" role="radiogroup" aria-label="Link to">
+                      {([["existing", "Existing repository"], ["new", "New repository"]] as const).map(([v, label]) => (
+                        <button key={v} type="button" role="radio" aria-checked={linkMode === v} data-testid={`link-mode-${v}`} onClick={() => setLinkMode(v)}
+                          className={"flex-1 px-2 py-1 " + (linkMode === v ? "bg-mx-dim text-mx-bright" : "text-mx-muted hover:text-mx-bright")}>{label}</button>
+                      ))}
+                    </div>
+                    {linkMode === "existing" ? (
+                      <LinkRepo repos={repos ?? null} busy={busy === "link"} disabled={running} send={send}
+                        onLink={repo => { setBusy("link"); send({ type: "connector_link_repo", repo }); }} />
+                    ) : (
+                      <CreateRepo suggested={c.suggested_name ?? ""} busy={busy === "create"} disabled={running}
+                        onCreate={(name, isPrivate) => { setBusy("create"); send({ type: "connector_create_repo", name, private: isPrivate }); }} />
+                    )}
+                  </div>
                 )}
                 <label className="flex items-center gap-2 text-mx-mid">
                   <input type="checkbox" checked={c.enabled} data-testid="connector-enabled" onChange={e => send({ type: "connector_set", id: c.id, enabled: e.target.checked })} />
@@ -145,7 +202,17 @@ export function ConnectorsDialog({ items, result, send, onClose, running }: {
                         <button type="button" disabled={!!busy || running} data-testid="github-upload" title={running ? "Wait for the running task to finish" : ""}
                           className={btn + "border-mx-green text-mx-green hover:text-mx-bright"}
                           onClick={() => { setBusy("upload"); send({ type: "connector_upload", id: c.id, message }); }}>{busy === "upload" ? "Preparing…" : "Review & push…"}</button>
+                        {c.status?.remote && (
+                          <button type="button" disabled={!!busy || running} data-testid="github-pull" title={running ? "Wait for the running task to finish" : "Bring this branch up to date with GitHub"}
+                            className={btn + "border-mx-mid text-mx-mid hover:text-mx-bright"}
+                            onClick={() => { setBusy("pull"); send({ type: "connector_pull" }); }}>{busy === "pull" ? "Pulling…" : "Pull"}</button>
+                        )}
                       </div>
+                    )}
+                    {result?.id === c.id && result.needsMerge && (
+                      <button type="button" disabled={!!busy || running} data-testid="github-pull-merge"
+                        className={btn + "border-mx-amber text-mx-amber hover:text-mx-bright"}
+                        onClick={() => { setBusy("pull"); send({ type: "connector_pull", merge: true }); }}>Pull and merge</button>
                     )}
                   </>
                 )}

@@ -13,6 +13,7 @@ export const SLASH_COMMANDS: { name: string; description: string }[] = [
   { name: "/doctor", description: "Check everything's configured correctly" },
   { name: "/model", description: "Show or switch the orchestrator model" },
   { name: "/push", description: "Commit every change and push the current branch to GitHub (or just type “commit and push”)" },
+  { name: "/pull", description: "Bring this branch up to date with GitHub (/pull merge combines both sides)" },
   { name: "/upgrade", description: "Check for better open-weight models that fit this machine (/upgrade now replaces them, /upgrade research searches the web)" },
   { name: "/budget", description: "Show or set a monthly limit for paid image generation" },
   { name: "/help", description: "Show this list of commands" },

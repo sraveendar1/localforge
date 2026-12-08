@@ -1406,6 +1406,8 @@ class StdioServer:
                     self.handle_plan_command(arg)
                 elif cmd in ("/push", "/commit"):
                     self.handle_push_command(arg)
+                elif cmd == "/pull":
+                    threading.Thread(target=self._git_pull, args=(arg.strip().lower() == "merge",), daemon=True).start()
                 else:
                     self.emit("error", message=_unknown_command_message(cmd))
             elif image is None and _connectors().wants_upload(text):
@@ -1531,6 +1533,15 @@ class StdioServer:
                 self.emit("system_text", text="Push cancelled. Nothing was committed or sent.")
         elif message_type == "connector_create_repo":
             threading.Thread(target=self._create_repo, args=(str(message.get("name", "")), message.get("private", True) is not False), daemon=True).start()
+        elif message_type == "github_repos_request":
+            def _repos():
+                ok, repos = _connectors().list_repos()
+                self.emit("github_repos", ok=ok, repos=repos if ok else [], message="" if ok else repos)
+            threading.Thread(target=_repos, daemon=True).start()
+        elif message_type == "connector_link_repo":
+            threading.Thread(target=self._link_repo, args=(str(message.get("repo", "")),), daemon=True).start()
+        elif message_type == "connector_pull":
+            threading.Thread(target=self._git_pull, args=(bool(message.get("merge")),), daemon=True).start()
         elif message_type == "connector_upload":
             threading.Thread(target=self._connector_upload, args=(str(message.get("message", "")), False), daemon=True).start()
         elif message_type == "session_check_request":
@@ -1996,6 +2007,30 @@ class StdioServer:
         self._push_said(ok, text)
         if ok:
             self._connector_upload("Initial commit", False)
+
+    def _link_repo(self, repo: str) -> None:
+        """Link this folder to an existing GitHub repository and bring its files down."""
+        if self.busy:
+            return self._push_said(False, "A task is still changing files. Link the repository when it has finished.")
+        ok, text = _connectors().link_repo(self.root, repo)
+        self._push_said(ok, text)
+        if ok:
+            self.conversation.project_snapshot = ""  # the files changed: the next task looks again
+            self.handle_memory_command("")
+
+    def _git_pull(self, merge: bool = False) -> None:
+        """Pull from GitHub (fast-forward, or a merge when asked). Never while a task is changing files."""
+        conn = _connectors()
+        if not conn.github_token():
+            return self._push_said(False, "Connect GitHub first: click Connectors in the top bar and paste a token.")
+        if self.busy:
+            return self._push_said(False, "A task is still changing files. Pull when it has finished.")
+        with self._upload_lock:
+            result = conn.pull(self.root, merge)
+        if result.get("ok"):
+            self.conversation.project_snapshot = ""
+        self._push_said(bool(result.get("ok")), result["message"], needs_merge=bool(result.get("needs_merge")),
+                        conflicts=result.get("conflicts") or [])
 
     def _push_said(self, ok: bool, text: str, **extra) -> None:
         self.emit("connector_result", id="github", ok=ok, message=text, **extra)
@@ -2828,6 +2863,7 @@ class StdioServer:
             {"name": "/doctor", "description": "Check everything's configured correctly"},
             {"name": "/model <id>", "description": "Show or switch the orchestrator model"},
             {"name": "/push [message]", "description": "Commit every change and push the current branch to GitHub (needs the GitHub connector on for this project); typing “commit and push” does the same"},
+            {"name": "/pull", "description": "Bring this branch up to date with GitHub (/pull merge combines it when both sides changed)"},
             {"name": "/upgrade [now|research]", "description": "Check for better open-weight models that fit this machine; `/upgrade now` replaces them, `/upgrade research` searches the web for newer ones"},
             {"name": "/budget <provider> <$|off>", "description": "Show or set a monthly limit for paid image generation"},
             {"name": "/help", "description": "Show this list of commands"},

@@ -115,7 +115,8 @@ export type SetupResult = { ok: boolean; message: string; n: number; warning?: b
 export type BudgetRow = { provider: string; spent: number; limit: number | null; images: number };
 export type OrchestratorOption = { id: string; label: string; group: string; provider: string; via: string; problem?: string | null; roles?: string[]; warning?: string | null };
 export type InstalledModel = { name: string; sizeGb: number; uses: string[]; managed: boolean; blocked: string | null };
-export type GitStatus = { is_repo: boolean; branch?: string; remote?: string; on_github?: boolean; changes?: number; ahead?: number | null; error?: string };
+export type GitStatus = { is_repo: boolean; branch?: string; remote?: string; on_github?: boolean; changes?: number; ahead?: number | null; behind?: number | null; error?: string };
+export type GithubRepo = { full_name: string; private: boolean; default_branch: string; updated_at: string; description: string };
 export type Connector = {
   id: string; name: string; description: string; connected: boolean; account: string;
   enabled: boolean; auto_upload: boolean; token_page: string; suggested_name?: string; status?: GitStatus;
@@ -161,7 +162,8 @@ export type ChatState = {
   installedModels: { ok: boolean; message: string; models: InstalledModel[] } | null;
   deleteResult: { model: string; ok: boolean; message: string; n: number } | null;
   pushProposal: import("./PushReview").PushProposal | null;
-  connectorResult: { id: string; ok: boolean; message: string; n: number } | null;  // provider whose sign-in expired ("" = fine)
+  connectorResult: { id: string; ok: boolean; message: string; n: number; needsMerge?: boolean } | null;
+  githubRepos: { ok: boolean; repos: GithubRepo[]; message: string } | null;  // provider whose sign-in expired ("" = fine)
   voiceTranscript: { id: number; ok: boolean; text: string; message: string } | null;
   pulls: { [model: string]: PullState };
   wizard: WizardState;
@@ -244,6 +246,7 @@ export const initialState: ChatState = {
   deleteResult: null,
   pushProposal: null,
   connectorResult: null,
+  githubRepos: null,
   sessionCheck: null,
   voiceTranscript: null,
   pulls: {},
@@ -695,7 +698,9 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
         unpushed: Array.isArray(ev.unpushed) ? ev.unpushed.map(String) : [], new_branch: !!ev.new_branch, message: String(ev.message ?? ""),
       } };
     case "connector_result":
-      return { ...state, connectorResult: { id: String(ev.id ?? ""), ok: !!ev.ok, message: String(ev.message ?? ""), n: (state.connectorResult?.n ?? 0) + 1 } };
+      return { ...state, connectorResult: { id: String(ev.id ?? ""), ok: !!ev.ok, message: String(ev.message ?? ""), n: (state.connectorResult?.n ?? 0) + 1, needsMerge: !!ev.needs_merge } };
+    case "github_repos":
+      return { ...state, githubRepos: { ok: !!ev.ok, repos: Array.isArray(ev.repos) ? ev.repos : [], message: String(ev.message ?? "") } };
     case "auto_setup": {
       const st = ["choosing", "downloading", "done", "failed"].includes(ev.state) ? ev.state : "choosing";
       const downloads = Array.isArray(ev.downloads) ? ev.downloads.map(String) : state.autoSetup?.downloads ?? [];

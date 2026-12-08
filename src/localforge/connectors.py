@@ -180,7 +180,11 @@ def git_status(root: Path) -> dict:
         changes = len([l for l in _git(root, "status", "--porcelain").stdout.splitlines() if l.strip()])
         ahead_out = _git(root, "rev-list", "--count", "@{u}..HEAD")
         ahead = int(ahead_out.stdout.strip()) if ahead_out.returncode == 0 and ahead_out.stdout.strip().isdigit() else None
-        return {"is_repo": True, "branch": branch, "remote": remote, "on_github": "github.com" in remote, "changes": changes, "ahead": ahead}
+        # from the last fetch (no network here): commits on GitHub this folder doesn't have yet
+        behind_out = _git(root, "rev-list", "--count", "HEAD..@{u}")
+        behind = int(behind_out.stdout.strip()) if behind_out.returncode == 0 and behind_out.stdout.strip().isdigit() else None
+        return {"is_repo": True, "branch": branch, "remote": remote, "on_github": "github.com" in remote, "changes": changes,
+                "ahead": ahead, "behind": behind}
     except (OSError, subprocess.SubprocessError):
         return {"is_repo": False, "error": "git isn't available"}
 
@@ -380,6 +384,177 @@ def create_repo(root: Path, name: str, private: bool = True) -> tuple[bool, str]
     (memory.ensure_dir(root) / _FILE).write_text(json.dumps(settings, indent=2))
     kind = "private" if data.get("private", private) else "public"
     return True, f"Created the {kind} repository {data.get('html_url') or name} and linked this folder to it."
+
+
+# --- an existing GitHub repository: link this folder to it, and pull ---------------------------
+#
+# Asked for: "once I connect to Git, I should be able to link a new folder to a Git repo if the repo
+# exists... sync it locally to the new folder, meaning push and pull". Pushing already goes through the
+# reviewed push card; these add the link and the pull. The token reaches git the same way (`_git`).
+
+_REPO_REF = re.compile(r"(?:github\.com[:/])?([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$")
+
+
+def parse_repo(text: str) -> str | None:
+    """"owner/name" from an https or SSH GitHub URL or a bare owner/name, else None."""
+    text = (text or "").strip()
+    m = _REPO_REF.search(text)
+    if not m or ("/" in text and "github.com" not in text and text.count("/") != 1):
+        return None
+    return f"{m.group(1)}/{m.group(2)}"
+
+
+def list_repos(token: str | None = None) -> tuple[bool, list[dict] | str]:
+    """The repositories the token can reach (owner's, collaborator's, organisations'), newest first."""
+    import httpx
+
+    token = token or github_token()
+    if not token:
+        return False, "GitHub isn't connected. Paste a token in Connectors first."
+    try:
+        resp = _github("GET", "/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator,organization_member", token)
+    except httpx.HTTPError as exc:
+        return False, f"Couldn't reach GitHub ({str(exc)[:160]})."
+    if resp.status_code != 200:
+        return False, f"GitHub answered {resp.status_code} when listing your repositories."
+    return True, [
+        {"full_name": r.get("full_name"), "private": bool(r.get("private")), "default_branch": r.get("default_branch") or "main",
+         "updated_at": r.get("pushed_at") or r.get("updated_at") or "", "description": (r.get("description") or "")[:140]}
+        for r in resp.json() if r.get("full_name")
+    ]
+
+
+def _resolve_repo(full_name: str, token: str):
+    """(clone url, default branch, is it empty) from GitHub, or a message saying why not."""
+    import httpx
+
+    try:
+        resp = _github("GET", f"/repos/{full_name}", token)
+    except httpx.HTTPError as exc:
+        return None, f"Couldn't reach GitHub ({str(exc)[:160]}). Nothing was changed."
+    if resp.status_code == 404:
+        return None, (f"{full_name} wasn't found, or your token can't see it. Check the name; for a private repository "
+                      "the token needs **repo** (classic) or access to that repository (fine-grained).")
+    if resp.status_code != 200:
+        return None, f"GitHub answered {resp.status_code}; nothing was changed."
+    data = resp.json()
+    return (str(data.get("clone_url") or f"https://github.com/{full_name}.git"), str(data.get("default_branch") or "main"),
+            int(data.get("size") or 0) == 0), ""
+
+
+def link_repo(root: Path, repo: str) -> tuple[bool, str]:
+    """Link this folder to an existing GitHub repository and bring its files down.
+
+    - an empty folder, or one with no commits yet: becomes a checkout of the repository's default
+      branch; files already here stay, as changes to review and push (a file that exists in both
+      stops it, with the names, before anything is overwritten);
+    - a folder already on git with its own history: linked as `origin` and fetched, nothing merged
+      (Pull does that, and says so if both sides changed);
+    - a folder already linked somewhere else: refused.
+    Returns (ok, what happened)."""
+    token = github_token()
+    if not token:
+        return False, "GitHub isn't connected. Paste a token in Connectors first."
+    full_name = parse_repo(repo)
+    if not full_name:
+        return False, "Give the repository as owner/name or paste its GitHub address (https://github.com/owner/name)."
+    status = git_status(root)
+    if status.get("error"):
+        return False, "git isn't installed on this computer. Install it (on a Mac: xcode-select --install), then try again."
+    if status.get("is_repo") and status.get("remote"):
+        if parse_repo(status["remote"]) == full_name:
+            return True, f"This folder is already linked to {full_name}."
+        return False, f"This folder is already linked to {status['remote']}. Unlink it first (git remote remove origin) to link another."
+    found, why = _resolve_repo(full_name, token)
+    if found is None:
+        return False, why
+    url, branch, empty = found
+
+    if not status.get("is_repo"):
+        made = _git(root, "init", "-b", branch)
+        if made.returncode != 0:
+            made = _git(root, "init")
+            _git(root, "symbolic-ref", "HEAD", f"refs/heads/{branch}")
+        if made.returncode != 0:
+            return False, f"Couldn't make this folder a git repository: {_clean(made.stderr or made.stdout)}"
+    linked = _git(root, "remote", "add", "origin", url)
+    if linked.returncode != 0:
+        return False, f"Couldn't link this folder: {_clean(linked.stderr or linked.stdout)}"
+    _remember_link(root)
+    if empty:
+        return True, f"Linked to {full_name}. It's empty on GitHub, so there was nothing to bring down; push this project to fill it."
+    fetched = _git(root, "fetch", "origin", token=token)
+    if fetched.returncode != 0:
+        _git(root, "remote", "remove", "origin")
+        return False, f"Couldn't download {full_name}: {_clean(fetched.stderr or fetched.stdout, token)}.{push_hint(fetched.stderr or '')} Nothing was changed."
+
+    has_commits = _git(root, "rev-parse", "-q", "--verify", "HEAD").returncode == 0
+    if has_commits:
+        return True, (f"Linked to {full_name} and downloaded its history. This folder already had its own commits, so nothing "
+                      "was merged: use Pull to combine them, or Review & push to send yours.")
+    # No local history: check out the repository's branch. Local files that GitHub also has would be
+    # overwritten, so git refuses -- say which, change nothing.
+    checkout = _git(root, "checkout", "-B", branch, "--track", f"origin/{branch}")
+    if checkout.returncode != 0:
+        clash = re.findall(r"^\s+(\S.*)$", checkout.stderr, re.M)[:8]
+        _git(root, "remote", "remove", "origin")
+        names = ", ".join(clash) if clash else _clean(checkout.stderr)
+        return False, (f"Not linked: these files exist both here and in {full_name}, and bringing GitHub's down would "
+                       f"overwrite yours: {names}. Move or rename them, then link again. Nothing was changed.")
+    local = len([l for l in _git(root, "status", "--porcelain").stdout.splitlines() if l.strip()])
+    extra = f" {local} file{'s' if local != 1 else ''} that were already here show as changes to review and push." if local else ""
+    return True, f"Linked to {full_name} and brought down `{branch}`.{extra}"
+
+
+def _remember_link(root: Path) -> None:
+    settings = project_settings(root)
+    entry = dict(settings.get("github") or {})
+    entry.update(enabled=True)
+    settings["github"] = entry
+    (memory.ensure_dir(root) / _FILE).write_text(json.dumps(settings, indent=2))
+
+
+def pull(root: Path, merge: bool = False) -> dict:
+    """Bring this branch up to date with GitHub. Fast-forward only, unless `merge`: then a merge
+    commit, and if both sides changed the same lines the merge is undone and the files are named --
+    nothing half-merged is ever left behind. Returns {ok, message, needs_merge?, conflicts?}."""
+    token = github_token()
+    status = git_status(root)
+    if problem := _problem(root, status):
+        return {"ok": False, "message": problem}
+    branch = status["branch"]
+    fetched = _git(root, "fetch", "origin", token=token)
+    if fetched.returncode != 0:
+        why = _clean(fetched.stderr or fetched.stdout, token)
+        return {"ok": False, "message": f"Couldn't reach GitHub: {why}.{push_hint(fetched.stderr or '')}"}
+    if _git(root, "rev-parse", "-q", "--verify", "@{u}").returncode != 0:
+        if _git(root, "rev-parse", "-q", "--verify", f"origin/{branch}").returncode != 0:
+            return {"ok": True, "message": f"`{branch}` isn't on GitHub yet, so there's nothing to pull. Push it first."}
+        _git(root, "branch", f"--set-upstream-to=origin/{branch}", branch)
+    behind = int((_git(root, "rev-list", "--count", "HEAD..@{u}").stdout or "0").strip() or 0)
+    if behind == 0:
+        return {"ok": True, "message": f"`{branch}` is already up to date with GitHub."}
+    files = len([l for l in _git(root, "diff", "--name-only", "HEAD", "@{u}").stdout.splitlines() if l.strip()])
+    what = f"{behind} new commit{'s' if behind != 1 else ''} ({files} file{'s' if files != 1 else ''})"
+    ff = _git(root, "merge", "--ff-only", "@{u}")
+    if ff.returncode == 0:
+        return {"ok": True, "message": f"Pulled {what} into `{branch}`."}
+    err = (ff.stderr or ff.stdout or "").lower()
+    if "would be overwritten" in err or "local changes" in err:
+        names = re.findall(r"^\s+(\S.*)$", ff.stderr, re.M)[:8]
+        return {"ok": False, "message": (f"Not pulled: you have unsaved changes to files GitHub also changed ({', '.join(names) or 'see git status'}). "
+                                         "Push or set them aside first. Nothing was changed.")}
+    if not merge:
+        return {"ok": False, "needs_merge": True,
+                "message": f"Both this folder and GitHub have new commits on `{branch}`. Pull and merge to combine them (a merge commit), or push yours first."}
+    merged = _git(root, "merge", "--no-edit", "@{u}")
+    if merged.returncode == 0:
+        return {"ok": True, "message": f"Pulled and merged {what} into `{branch}`."}
+    conflicts = [l for l in _git(root, "diff", "--name-only", "--diff-filter=U").stdout.splitlines() if l.strip()]
+    _git(root, "merge", "--abort")
+    return {"ok": False, "conflicts": conflicts,
+            "message": (f"Not merged: these files changed in different ways here and on GitHub: {', '.join(conflicts[:8]) or 'see git status'}. "
+                        "Nothing was changed. Ask LocalForge to reconcile them, or resolve them in your editor.")}
 
 
 def summary(root: Path) -> list[dict]:
