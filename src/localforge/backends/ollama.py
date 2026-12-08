@@ -158,6 +158,35 @@ def sticky_num_ctx(model_name: str, wanted: int, cap: int) -> int:
     return size
 
 
+IDLE_KEEP_ENV_VAR = "LOCALFORGE_IDLE_UNLOAD"
+DEFAULT_IDLE_KEEP = "3m"
+
+
+def idle_keep() -> str:
+    return os.environ.get(IDLE_KEEP_ENV_VAR, "").strip() or DEFAULT_IDLE_KEEP
+
+
+def release_models(keep: str | None = None) -> list[str]:
+    """Nothing is running: let the models this process used go back to sleep after `keep`
+    ("0" = now) instead of the long KEEP_ALIVE used during a task. Only models this
+    process loaded and Ollama still has in memory; another app's models are left alone.
+    Never raises. Returns the models it released."""
+    used = set(_sticky_ctx)
+    resident = resident_models()
+    if not used or not resident:
+        return []
+    released = []
+    try:
+        with httpx.Client(base_url=OLLAMA_BASE_URL, timeout=5.0) as client:
+            for name in sorted(used & resident):
+                # A request with no prompt only updates how long the model stays loaded.
+                client.post("/api/generate", json={"model": name, "keep_alive": keep or idle_keep()})
+                released.append(name)
+    except Exception:  # noqa: BLE001, S110 - freeing memory is best-effort
+        pass
+    return released
+
+
 def resident_models() -> set[str] | None:
     """Models Ollama has loaded in memory right now (/api/ps), or None if it can't be asked."""
     try:

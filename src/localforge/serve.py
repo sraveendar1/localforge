@@ -955,6 +955,9 @@ class StdioServer:
             else:
                 self._auto_plan_next = False
                 self._start_next_queued()
+                brief_thread = getattr(self, "_brief_thread", None)
+                if not (brief_thread is not None and brief_thread.is_alive()):
+                    self._settle_models()  # otherwise the follow-up work settles them when it ends
 
     def _emit_summary(self, stats, outcome: str, error: str | None = None) -> dict | None:
         """What the task did and what went wrong, after every task -- the same
@@ -1005,6 +1008,20 @@ class StdioServer:
             self._after_task_inner(workspace, task, summary, answer, plan_pending)
         finally:
             self._maybe_auto_upload(task, summary, plan_pending)
+            self._settle_models()
+
+    def _settle_models(self) -> None:
+        """When nothing is running or queued, the local models go back to sleep after a short
+        grace (LOCALFORGE_IDLE_UNLOAD, default 3m) instead of holding memory for 30 minutes. A
+        new task within the grace still finds them loaded. Never raises."""
+        try:
+            worker = getattr(self, "_worker", None)
+            if (worker is not None and worker.is_alive() and worker is not threading.current_thread()) or self._queue or self._plan_pending:
+                return
+            from localforge.backends import ollama as _ollama
+            _ollama.release_models()
+        except Exception:  # noqa: BLE001, S110 - freeing memory is best-effort
+            pass
 
     def _maybe_auto_upload(self, task: str, summary: dict | None, plan_pending: bool) -> None:
         """With "offer to upload after each task" on for this project, a finished task that changed files
@@ -1021,14 +1038,19 @@ class StdioServer:
         """Keep what the panels show true after a finished task: open items it completed move to
         Completed items, and the goal follows the project when its direction changed (both by the
         local keeper, best-effort, never a paid model). Then the AGENTS.md progress line."""
-        if not plan_pending:
+        # Only a task that did something is worth a local model's time afterwards (reported: "once
+        # the task is finished the open-weight models are still running to confirm things"). A
+        # question answered or a file read changes neither the open items nor the goal.
+        did_work = bool((summary or {}).get("files")) or any(t.get("status") == "completed" for t in self._todos)
+        if not plan_pending and did_work:
             try:
                 dispatcher = self._local_dispatcher()
                 done_steps = [t.get("content", "") for t in self._todos if t.get("status") == "completed"]
                 moved = memory.reconcile_open_items(self.root, task, answer, done_steps, dispatcher)
                 if not brief.goal_is_refined(self.root):
                     brief.refine_goal(self.root, dispatcher)
-                evolved = brief.evolve_goal(self.root, dispatcher, getattr(self, "_requests", []) or [task], answer)
+                # The goal only moves with a new request of substance, not a fix or a chore.
+                evolved = brief.worth_recording_as_goal(task) and brief.evolve_goal(self.root, dispatcher, getattr(self, "_requests", []) or [task], answer)
                 if moved or evolved:
                     self.handle_memory_command("")
             except Exception:  # noqa: BLE001, S110 - bookkeeping; the task itself already finished
@@ -2756,3 +2778,8 @@ def serve_stdio(root: Path, frontier_model: str, cli_provider: str | None = None
         server.serve_forever()
     finally:
         sys.stdout = real_stdout
+        try:  # the window closed: free the memory now rather than in 30 minutes
+            from localforge.backends import ollama as _ollama
+            _ollama.release_models("0")
+        except Exception:  # noqa: BLE001, S110
+            pass
