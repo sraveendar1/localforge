@@ -29,6 +29,18 @@ export const STEPS = [
   { phase: 3, title: "Check and start", headline: "Check it, then start building" },
 ] as const;
 const S = { ready: 0, source: 1, connect: 2, model: 3, writersMode: 4, writers: 5, approvals: 6, review: 7 } as const;
+// The short "why this step matters" beside each question.
+const WHY: string[] = [
+  "The free models that write your code run through Ollama. Installing it once is all it takes.",
+  "Your paid model is the brain: it plans, hands out the work and checks it. It reads a lot but writes little, so it stays cheap. No paid model? The free ones can plan too.",
+  "A subscription login uses what you already pay for; an API key is billed per use. Either is checked before it's saved, and stays on this computer.",
+  "Bigger models plan better; smaller ones are faster and cheaper. You can change this any time.",
+  "The writers do the heavy lifting on this computer, for free. Automatic picks what runs well here.",
+  "Anything not downloaded yet downloads the first time it's needed, or now if you like.",
+  "Either way, you approve a plan before anything is built.",
+  "Fix anything marked ✕, or start anyway and fix it later.",
+];
+const WHY_FREE = "Ollama runs the free models. LocalForge can choose and download the right ones for this computer, or you can pick them yourself.";
 // Callers still say 0 = the planner, 1 = the writers, 2 = review.
 function firstStep(start: number, mode: "new" | "edit", row: string | null): number {
   if (start >= 2) return S.review;
@@ -219,6 +231,8 @@ type Props = {
 export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, onClose, onFinish }: Props) {
   const setup = chat.setup;
   const [step, setStep] = useState(() => firstStep(startStep, mode, startRow));
+  const [maxStep, setMaxStep] = useState(() => (mode === "edit" ? 7 : firstStep(startStep, mode, startRow)));  // how far the steps list lets you jump
+  useEffect(() => { setMaxStep(m => Math.max(m, step)); }, [step]);
   const [busy, setBusy] = useState<string | null>(null);
   const [wantAdvanced, setWantAdvanced] = useState(!!startRow);
   const [tried, setTried] = useState<string | null>(null);  // an installed model that was picked but can't run here: say why, right under it
@@ -324,8 +338,18 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
   const stepReady = (
     <div className="space-y-4" data-testid="wizard-ready">
       <p className="text-sm text-mx-mid">
-        localforge pairs a planning model with free models that run on this computer and do the writing. Those free models run through Ollama.
+        LocalForge pairs a planning model with free models that run on this computer and do the writing. Those free models run through Ollama.
       </p>
+      {chat.systemStats && chat.systemStats.hardware.ram_gb > 0 && (
+        <div className="rounded-sm border border-mx-dim bg-mx-panel2 p-3 text-xs" data-testid="ready-hardware">
+          <div className="font-semibold text-mx-bright">This computer</div>
+          <div className="mt-1 text-mx-mid">
+            {chat.systemStats.hardware.ram_gb.toFixed(0)} GB memory · {chat.systemStats.hardware.free_disk_gb.toFixed(0)} GB free disk
+            {chat.systemStats.hardware.gpus.length > 0 ? ` · ${chat.systemStats.hardware.gpus.map(g => g.name).join(", ")}` : ""}
+          </div>
+          <div className="mt-0.5 text-mx-muted">Models are only suggested if they run well within this.</div>
+        </div>
+      )}
       <div className="rounded-sm border border-mx-dim bg-mx-panel2 p-3">
         <div className="font-semibold text-mx-bright">Ollama</div>
         {ollama.running && !(chat.ollamaInstall && !["done", "failed"].includes(chat.ollamaInstall.state)) ? (
@@ -530,10 +554,10 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
   const stepWriters = (
     <div className="space-y-3">
       <p className="text-sm text-mx-mid">
-        {advanced ? "Use Change on a row to pick its model. Rows you leave alone stay automatic." : "These are localforge's picks for this computer. Anything missing downloads the first time it's needed, or now."}
+        {advanced ? "Use Change on a row to pick its model. Rows you leave alone stay automatic." : "These are LocalForge's picks for this computer. Anything missing downloads the first time it's needed, or now."}
       </p>
       <div className="space-y-2">
-        {TASKS.filter(([m]) => targets[m]).map(([modality, label, blurb]) => {
+        {TASKS.filter(([m]) => targets[m] && m !== "video" && (advanced || m !== "image")).map(([modality, label, blurb]) => {
           const t = targets[modality];
           const autoPull = t.autoModel ? pullOf(chat.pulls, t.autoModel, "auto") : undefined;
           return (
@@ -563,7 +587,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
                   <PullStatus pull={autoPull} />
                 </div>
               )}
-              {modality === "image" && !advanced && <p className="mt-1 text-[11px] text-mx-muted">Choose Advanced to turn on paid image generation.</p>}
+
               {modality === "image" && t.target.startsWith("api:") && (() => {
                 const row: BudgetRow | undefined = chat.budgets.find(b => b.provider === t.target.split(":")[1]);
                 return row ? <BudgetLine row={row} send={send} /> : null;
@@ -581,7 +605,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
                 />
               )}
             </div>
-            {modality === "general" && (
+            {modality === "general" && advanced && (
               <div className="rounded-sm border border-mx-dim bg-mx-panel2 p-3" data-testid="task-decision">
                 <div className="mb-1 text-[11px] text-mx-muted">A small, fast model (“System 1”, like TypeSafe's Jev) that makes the pass/fail call on delegated work. Not for writing.</div>
                 <DecisionRow
@@ -637,7 +661,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
           <dt className="text-mx-mid">Plans and checks the work</dt>
           <dd className="text-mx-bright">{needsOrchestrator ? "nothing chosen yet" : chat.model}</dd>
         </div>
-        {TASKS.filter(([m]) => targets[m]).map(([m, label]) => (
+        {TASKS.filter(([m]) => targets[m] && m !== "video" && (m !== "image" || targets[m].target !== "auto")).map(([m, label]) => (
           <Fragment key={m}>
             <div>
               <dt className="text-mx-mid">{label}</dt>
@@ -684,12 +708,12 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
 
   return (
     <CancelPull.Provider value={name => send({ type: "cancel_pull", model: name })}>
-    <div className="mx-auto flex h-full max-w-2xl flex-col gap-4 overflow-y-auto px-6 pb-0 pt-0" data-testid="model-wizard">
+    <div className="mx-auto flex h-full max-w-5xl flex-col gap-4 overflow-y-auto px-6 pb-0 pt-0" data-testid="model-wizard">
       <div className="sticky top-0 z-10 bg-mx-bg pb-2 pt-6">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h1 className="text-lg font-semibold uppercase tracking-widest text-mx-bright glow">{mode === "edit" ? "Change models" : "Choose your models"}</h1>
-            <div className="mt-2 w-[min(32rem,70vw)]">{stepper}</div>
+            <h1 className="text-lg font-semibold uppercase tracking-widest text-mx-bright glow">{mode === "edit" ? "Change models" : "Set up LocalForge"}</h1>
+            <div className="mt-2 w-[min(32rem,70vw)] lg:hidden">{stepper}</div>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" title="Close" data-testid="wizard-x"
             className="shrink-0 rounded-sm border border-mx-dim px-2 text-mx-mid hover:border-mx-mid hover:text-mx-bright">✕</button>
@@ -702,6 +726,30 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
         )}
       </div>
 
+      <div className="flex min-h-0 gap-8">
+      <aside className="hidden w-60 shrink-0 lg:block" aria-label="Setup steps" data-testid="wizard-steps">
+        <ol className="space-y-3">
+          {PHASES.map((phase, pi) => (
+            <li key={phase}>
+              <div className={"text-[10px] uppercase tracking-wide " + (STEPS[step].phase === pi ? "text-mx-bright" : "text-mx-muted")}>{phase}</div>
+              <ol className="mt-1 space-y-0.5 border-l border-mx-dim pl-3">
+                {STEPS.map((st, i) => st.phase !== pi ? null : (
+                  <li key={st.title}>
+                    <button type="button" disabled={i > maxStep} onClick={() => go(i)} aria-current={i === step ? "step" : undefined} data-testid={`wizard-step-${i}`}
+                      className={"w-full text-left text-xs " + (i === step ? "text-mx-bright" : i < step ? "text-mx-green hover:text-mx-bright" : i <= maxStep ? "text-mx-mid hover:text-mx-bright" : "text-mx-muted")}>
+                      <span aria-hidden className="inline-block w-4">{i < step ? "✓" : i === step ? "●" : "○"}</span>{st.title}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </li>
+          ))}
+        </ol>
+        <p className="mt-6 border-t border-mx-dim pt-3 text-[11px] leading-relaxed text-mx-muted" data-testid="wizard-why">
+          {step === S.connect && pickedId === "local" ? WHY_FREE : WHY[step]}
+        </p>
+      </aside>
+      <div className="flex min-w-0 flex-1 flex-col gap-4">
       <div className="-mb-2">
         <div className="text-[11px] text-mx-muted" data-testid="wizard-count">Step {step + 1} of {STEPS.length} · {STEPS[step].title}</div>
         <h2 className="text-base text-mx-bright" data-testid="wizard-headline">{step === S.connect && pickedId === "local" ? "Set up the free models" : STEPS[step].headline}</h2>
@@ -737,6 +785,8 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
             </Primary>
           )}
         </div>
+      </div>
+      </div>
       </div>
     </div>
     </CancelPull.Provider>
