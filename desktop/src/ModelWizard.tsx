@@ -326,10 +326,10 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
         Your paid model plans the work: it reads your request, writes the plan you approve, hands the writing to the free models on this
         computer and checks the result. Pick the one you have an account or subscription with.
       </p>
-      <ProviderTiles tiles={tiles} picked={pickedId ?? ""} onPick={id => { setPicked(id); setTried(null); }} />
+      <ProviderTiles tiles={tiles} picked={pickedId ?? ""} onPick={id => { setPicked(id); setTried(null); go(S.connect); }} />
       <div className="text-xs text-mx-muted" data-testid="pick-local">
         No paid account?{" "}
-        <button type="button" onClick={() => { setPicked("local"); setTried(null); }} aria-pressed={pickedId === "local"}
+        <button type="button" onClick={() => { setPicked("local"); setTried(null); go(S.connect); }} aria-pressed={pickedId === "local"}
           className={"underline hover:text-mx-bright " + (pickedId === "local" ? "text-mx-bright" : "text-mx-green")}>
           {pickedId === "local" ? "● " : ""}Plan with a free open-weight model on this computer
         </button>{" "}
@@ -343,7 +343,10 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
     <div className="space-y-3" data-testid="wizard-providers">
       {pickedProvider ? (
         <>
-          <p className="text-sm text-mx-mid">Sign in with your {pickedLabel} subscription, or paste an API key. Keys are checked with {pickedLabel.split(" ")[0]} and stay on this computer.</p>
+          <p className="text-sm text-mx-mid">
+            Sign in with your {pickedLabel} subscription, or paste an API key. Keys are checked with {pickedLabel.split(" ")[0]} and stay on this computer.{" "}
+            <button type="button" data-testid="pick-another" onClick={() => go(S.source)} className="text-xs text-mx-green underline hover:text-mx-bright">Choose a different paid model</button>
+          </p>
           <ProviderCard
             provider={pickedProvider}
             busy={busy}
@@ -692,7 +695,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
         <p className="text-xs text-mx-amber" data-testid="setup-reason">Right now: {setup.orchestrator.reason}.</p>
       )}
 
-      <div className="sticky bottom-0 z-10 mt-auto flex items-center justify-between gap-2 border-t border-mx-dim bg-mx-bg py-3">
+      <div className="sticky bottom-0 z-10 flex items-center justify-between gap-2 border-t border-mx-dim bg-mx-bg py-3">
         <button type="button" onClick={onClose} className="rounded-sm border border-mx-dim px-3 py-1 text-xs text-mx-mid hover:border-mx-mid hover:text-mx-bright">
           {mode === "edit" ? "Close" : "Skip for now"}
         </button>
