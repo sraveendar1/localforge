@@ -487,3 +487,22 @@ def test_history_is_condensed_sooner_for_a_local_orchestrator():
         ):
             orch.run("go", model, hardware=_hw(), conversation=orch.Conversation(messages=list(conv.messages)), cli_provider="anthropic")
             assert compact.call_count == expected, model
+
+
+def test_one_model_keeps_its_largest_window_so_it_is_not_reloaded():
+    # Ollama reloads a model whenever num_ctx changes; a planner turn at 16k
+    # then a writer call at 8k on the same model used to reload 17 GB each time.
+    from localforge.backends import ollama
+
+    assert ollama.sticky_num_ctx("gemma3:27b", 16384, 32768) == 16384
+    assert ollama.sticky_num_ctx("gemma3:27b", 8192, 32768) == 16384
+    assert ollama.sticky_num_ctx("other:7b", 8192, 32768) == 8192
+    assert ollama.sticky_num_ctx("gemma3:27b", 8192, 8192) == 8192  # never past what fits
+
+
+def test_every_call_asks_ollama_to_keep_the_model_loaded(monkeypatch):
+    from localforge.backends import ollama
+
+    assert ollama.keep_alive() == "30m"
+    monkeypatch.setenv(ollama.KEEP_ALIVE_ENV_VAR, "2h")
+    assert ollama.keep_alive() == "2h"

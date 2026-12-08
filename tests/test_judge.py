@@ -290,3 +290,18 @@ def test_the_judge_can_be_switched_off(monkeypatch):
     d._last_delegate_cloud = False
     d.judge = lambda exclude=None: (_ for _ in ()).throw(AssertionError("must not even look for a judge"))
     assert d._judge_check("x", "y") is None
+
+
+
+def test_a_stand_in_judge_is_only_used_when_it_is_already_loaded(project):
+    # Loading a second big model just to second-guess the first evicted the
+    # writer or the planner and made every step slow (reported on a 64 GB Mac).
+    dispatcher, ctx = _dispatcher(project, Local(), installed={CODER.name})
+    with ctx, patch("localforge.tools.resident_models", return_value=set()):
+        assert dispatcher.judge() is None
+    dispatcher, ctx = _dispatcher(project, Local(), installed={CODER.name})
+    with ctx, patch("localforge.tools.resident_models", return_value={CODER.name}):
+        assert dispatcher.judge().name == CODER.name
+    dispatcher, ctx = _dispatcher(project, Local(), installed={CODER.name, JUDGE.name})
+    with ctx, patch("localforge.tools.resident_models", return_value=set()):
+        assert dispatcher.judge().name == JUDGE.name  # a dedicated judge is always used

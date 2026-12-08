@@ -18,6 +18,7 @@ from localforge.workspace import Workspace, WorkspaceError
 from localforge.backends import BACKENDS
 from localforge.backends.cloud import CloudImageBackend, CloudImageCliBackend, CloudProviderNotConfigured
 from localforge.backends.ollama import (
+    resident_models,
     MAX_OUTPUT_TOKENS,
     MIN_NUM_CTX,
     LocalModelOutOfMemory,
@@ -687,6 +688,13 @@ class Dispatcher:
             for m in candidates(modality, self.hardware, self.catalog, self.installed)
             if m.name in self.installed and m.name != exclude
         ]
+        # A stand-in judge is only worth it if it's already loaded: loading a
+        # second big model just to second-guess the first (and evicting the
+        # writer or the planner to make room) made every step much slower.
+        # A dedicated or pinned Decision model is still always used.
+        resident = resident_models()
+        if resident is not None:
+            stand_ins = [m for m in stand_ins if m.name in resident]
         return max(stand_ins, key=lambda m: m.quality_tier) if stand_ins else None
 
     def _judge_check(self, instructions: str, output: str, rel: str | None = None, exclude: str | None = None) -> str | None:

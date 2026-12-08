@@ -115,7 +115,7 @@ def test_midrun_messages_are_classified():
 # --- the desktop server -----------------------------------------------------------
 
 
-def _server(tmp_path, run_fn, auto=True):
+def _server(tmp_path, run_fn, auto=False):
     out = io.StringIO()
     (tmp_path / "scratch").mkdir(exist_ok=True)
     trust.trust(tmp_path)
@@ -135,7 +135,7 @@ def _wait(server):
         server._brief_thread.join(5)
 
 
-def test_plan_then_approve_then_build_even_with_auto_approve(tmp_path):
+def test_plan_then_approve_then_build(tmp_path):
     seen = []
 
     def run_fn(text, model, **kw):
@@ -145,7 +145,7 @@ def test_plan_then_approve_then_build_even_with_auto_approve(tmp_path):
         stats.plan_pending = not conv.plan_approved
         return RunResult(answer=PLAN if stats.plan_pending else "Built it.", stats=stats)
 
-    server, out = _server(tmp_path, run_fn, auto=True)
+    server, out = _server(tmp_path, run_fn)
     server.handle({"type": "user_message", "text": "build me a hello script"})
     _wait(server)
     assert _events(out, "run_finished")[-1]["plan_pending"] is True and server._plan_pending
@@ -158,6 +158,48 @@ def test_plan_then_approve_then_build_even_with_auto_approve(tmp_path):
     assert [t["content"] for t in todos] == ["Create hello.py with a greeting", "Add a test"]
     assert _events(out, "run_finished")[-1]["plan_pending"] is False
     assert server.conversation.plan_approved is False  # the next request is planned afresh
+
+
+def test_with_auto_approve_the_plan_is_shown_then_the_work_goes_ahead(tmp_path):
+    # Reported: "auto approve is not being honored, it is asking everything".
+    seen = []
+
+    def run_fn(text, model, **kw):
+        conv = kw["conversation"]
+        seen.append((text, conv.plan_approved))
+        stats = RunStats()
+        stats.plan_pending = not conv.plan_approved
+        return RunResult(answer=PLAN if stats.plan_pending else "Built it.", stats=stats)
+
+    server, out = _server(tmp_path, run_fn, auto=True)
+    server.handle({"type": "user_message", "text": "build me a hello script"})
+    for _ in range(3):
+        _wait(server)
+    finished = _events(out, "run_finished")
+    assert finished[0]["answer"] == PLAN and finished[0]["plan_pending"] is False  # shown, not waiting
+    assert any(e["kind"] == "plan" for e in _events(out, "approval_auto"))
+    assert seen[1] == (serve_module.APPROVED_TEXT, True) and finished[-1]["answer"] == "Built it."
+    assert not server._plan_pending
+
+
+def test_auto_approve_is_remembered_per_trusted_project(tmp_path):
+    server, out = _server(tmp_path, lambda *a, **k: None)
+    server.handle({"type": "set_auto", "enabled": True})
+    again, _ = _server(tmp_path, lambda *a, **k: None)
+    assert again.auto_approve  # reopened: still on
+    again.handle({"type": "set_auto", "enabled": False})
+    third, _ = _server(tmp_path, lambda *a, **k: None)
+    assert not third.auto_approve
+
+
+def test_an_untrusted_folder_never_starts_with_auto_approve(tmp_path):
+    serve_module.save_auto_approve(tmp_path, True)
+    trust.untrust(tmp_path)
+    out = io.StringIO()
+    (tmp_path / "scratch").mkdir(exist_ok=True)
+    server = StdioServer(tmp_path, "claude-opus-5", None, out=out, run_fn=lambda *a, **k: None,
+                         scratch_root=tmp_path / "scratch", conversation=Conversation())
+    assert not server.auto_approve
 
 
 def test_feedback_on_a_plan_is_a_new_planning_turn_not_an_approval(tmp_path):

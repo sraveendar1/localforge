@@ -244,6 +244,33 @@ LOGIN_TIMEOUT_SECONDS = 300
 DEFERRED_REMOVAL_SECONDS = 4 * 60 * 60  # a replaced model waits this long for a running task to finish
 
 
+def _auto_approve_file() -> Path:
+    return config.CONFIG_DIR / "auto_approve.json"
+
+
+def auto_approve_saved(root: Path) -> bool:
+    """Whether Auto-approve was left on for this project. Kept in the user's own config, never in
+    the project: a cloned repository must not be able to switch approvals off for you."""
+    try:
+        return str(Path(root).resolve()) in json.loads(_auto_approve_file().read_text())
+    except (OSError, ValueError, TypeError):
+        return False
+
+
+def save_auto_approve(root: Path, on: bool) -> None:
+    try:
+        folder = str(Path(root).resolve())
+        with locks.config_lock():
+            try:
+                folders = set(json.loads(_auto_approve_file().read_text()))
+            except (OSError, ValueError, TypeError):
+                folders = set()
+            (folders.add if on else folders.discard)(folder)
+            locks.atomic_write(_auto_approve_file(), json.dumps(sorted(folders), indent=2) + "\n")
+    except Exception:  # noqa: BLE001 - not remembered is fine; it still applies to this session
+        pass
+
+
 class PullCancelled(Exception):
     """The person cancelled a model download from the app."""
 
@@ -733,7 +760,8 @@ class StdioServer:
         self.inp = inp or sys.stdin
         self.run_fn = run_fn
         self.session_id = uuid.uuid4().hex[:12]  # for usage_store, mirrors cli.py's _SessionState.id
-        self.auto_approve = auto_approve
+        # --yes, or Auto-approve left on for this project last time (only for a trusted folder).
+        self.auto_approve = auto_approve or (trust.is_trusted(root) and auto_approve_saved(root))
         self.always_allow: set[str] = set()
         self.stream_output = stream_output
         if scratch_root is not None:
@@ -886,12 +914,17 @@ class StdioServer:
             extra = {"plan_gate": True} if self.plan_first else {}
             result = self.run_fn(text, self.frontier_model, cli_provider=self.cli_provider, hooks=self._hooks(), conversation=self.conversation, workspace=workspace, image=image, **extra)
             plan_pending = bool(getattr(result.stats, "plan_pending", False))
+            # Auto-approve covers the plan too (reported: "auto approve is not being honored, it is asking
+            # everything"): the plan is still shown first, then the work goes ahead without waiting.
+            auto_plan = plan_pending and self.auto_approve
             self._plan_pending = plan_pending
             if plan_pending:
                 self._plan_answer = result.answer
             if not plan_pending:
                 self._set_plan_approved(False)  # the next request is planned afresh
-            self.emit("run_finished", answer=result.answer, stats=_jsonable_stats(result.stats), plan_pending=plan_pending)
+            self.emit("run_finished", answer=result.answer, stats=_jsonable_stats(result.stats), plan_pending=plan_pending and not auto_plan)
+            if auto_plan:
+                self._auto_plan_next = True
             summary = self._emit_summary(result.stats, "completed")
             self._record_usage(result.stats)
             # Off the worker, so a pending approval for the AGENTS.md change never holds up the next
@@ -915,7 +948,13 @@ class StdioServer:
             if needs_setup:
                 self._emit_setup_status()
         finally:
-            self._start_next_queued()
+            if getattr(self, "_auto_plan_next", False) and self.auto_approve and self._plan_pending and not self._cancel.is_set():
+                self._auto_plan_next = False
+                self.emit("approval_auto", kind="plan", title="the plan (Auto-approve is on; say “stop” to stop it)", detail="")
+                self._approve_plan()
+            else:
+                self._auto_plan_next = False
+                self._start_next_queued()
 
     def _emit_summary(self, stats, outcome: str, error: str | None = None) -> dict | None:
         """What the task did and what went wrong, after every task -- the same
@@ -1380,6 +1419,7 @@ class StdioServer:
                     self._emit_advanced_model()
         elif message_type == "set_auto":
             self.auto_approve = bool(message.get('enabled', False))
+            save_auto_approve(self.root, self.auto_approve)
             self.emit('settings', auto_approve=self.auto_approve, model=self.frontier_model, busy=self.busy, stream_output=self.stream_output)
         elif message_type == "set_stream":
             self.stream_output = message.get('enabled', False)

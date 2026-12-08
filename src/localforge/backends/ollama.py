@@ -133,6 +133,42 @@ def prompt_budget(limit: int | None = None, output_tokens: int = MAX_OUTPUT_TOKE
     return max(0, cap - reply_room(limit, output_tokens)) * CHARS_PER_TOKEN
 
 
+# Speed on a machine with plenty of memory comes from never reloading a
+# model: a 17 GB model takes tens of seconds to load, far longer than most
+# steps take to run. Ollama reloads when num_ctx changes and unloads a model
+# after 5 idle minutes by default, so (1) each model keeps the largest window
+# it has been loaded with this session (a planner turn at 16k followed by a
+# writer call at 8k on the same model no longer reloads it), and (2) every
+# call asks Ollama to keep the model loaded for KEEP_ALIVE.
+KEEP_ALIVE_ENV_VAR = "LOCALFORGE_KEEP_ALIVE"
+DEFAULT_KEEP_ALIVE = "30m"
+_sticky_ctx: dict[str, int] = {}
+
+
+def keep_alive() -> str:
+    return os.environ.get(KEEP_ALIVE_ENV_VAR, "").strip() or DEFAULT_KEEP_ALIVE
+
+
+def sticky_num_ctx(model_name: str, wanted: int, cap: int) -> int:
+    """`wanted`, or the larger window this model is already loaded with
+    (within `cap`), so switching between roles on one model never reloads it."""
+    size = min(max(wanted, _sticky_ctx.get(model_name, 0)), cap) if model_name else wanted
+    if model_name:
+        _sticky_ctx[model_name] = max(size, _sticky_ctx.get(model_name, 0))
+    return size
+
+
+def resident_models() -> set[str] | None:
+    """Models Ollama has loaded in memory right now (/api/ps), or None if it can't be asked."""
+    try:
+        with httpx.Client(base_url=OLLAMA_BASE_URL, timeout=2.0) as client:
+            resp = client.get("/api/ps")
+            resp.raise_for_status()
+            return {m.get("name") or m.get("model") for m in resp.json().get("models", [])} - {None}
+    except Exception:  # noqa: BLE001 - unknown is fine; callers treat it as "don't restrict"
+        return None
+
+
 def _with_context(prompt: str, output_tokens: int, kwargs: dict, trained: int | None = None, model_name: str = "") -> dict:
     limit = kwargs.pop("context_limit", None)
     # Ollama silently caps num_ctx at what the model was trained for (asked
@@ -146,7 +182,8 @@ def _with_context(prompt: str, output_tokens: int, kwargs: dict, trained: int | 
             f"{prompt_tokens:,}. Nothing was sent (Ollama would have cut it silently). Send fewer or shorter "
             "context_files, or split the task."
         )
-    options.setdefault("num_ctx", context_size(prompt_tokens, options["num_predict"], limit))
+    if "num_ctx" not in options:
+        options["num_ctx"] = sticky_num_ctx(model_name, context_size(prompt_tokens, options["num_predict"], limit), limit)
     # The reply must fit in what's left of the window.
     options["num_predict"] = max(256, min(options["num_predict"], options["num_ctx"] - prompt_tokens))
     return options
@@ -265,7 +302,7 @@ class OllamaBackend:
             with self._client(GENERATE_TIMEOUT) as client:
                 resp = client.post(
                     "/api/generate",
-                    json={"model": model_name, "prompt": prompt, "stream": False, "options": options, **kwargs},
+                    json={"model": model_name, "prompt": prompt, "stream": False, "options": options, "keep_alive": keep_alive(), **kwargs},
                 )
                 if (error := error_from(resp, model_name)) is not None:
                     raise error
@@ -290,7 +327,7 @@ class OllamaBackend:
         options = _with_context(prompt, MAX_OUTPUT_TOKENS, kwargs, self.trained_context(model_name), model_name)
         with self._client(GENERATE_TIMEOUT) as client:
             with client.stream(
-                "POST", "/api/generate", json={"model": model_name, "prompt": prompt, "stream": True, "options": options, **kwargs}
+                "POST", "/api/generate", json={"model": model_name, "prompt": prompt, "stream": True, "options": options, "keep_alive": keep_alive(), **kwargs}
             ) as resp:
                 if (error := error_from(resp, model_name)) is not None:
                     raise error

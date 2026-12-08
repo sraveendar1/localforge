@@ -153,3 +153,4 @@ def _fresh_trained_windows():
     from localforge.backends import ollama
 
     ollama._trained_context.clear()
+    ollama._sticky_ctx.clear()

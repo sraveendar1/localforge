@@ -23,6 +23,8 @@ from localforge import cli_transport, content_blocks
 from localforge.answer_stream import AnswerStreamer
 from localforge.locks import model_guard
 from localforge.backends.ollama import (
+    keep_alive,
+    sticky_num_ctx,
     CHARS_PER_TOKEN,
     GENERATE_LOCK,
     MAX_NUM_CTX_ENV_VAR,  # noqa: F401 - re-exported: the documented setting lives with the orchestrator
@@ -238,7 +240,7 @@ def complete(frontier_model: str, messages: list[dict], tools: list[dict], on_te
     # corrupts it, too large wastes memory. Never the exact size: Ollama reloads the whole model
     # whenever num_ctx changes, and the prompt grows a little every step, so an exact size meant a
     # reload (17 GB for gemma3:27b) on nearly every step of a task.
-    num_ctx = window_for(_estimate_tokens(prompt) + RESERVED_TOKENS, window)
+    num_ctx = sticky_num_ctx(name, window_for(_estimate_tokens(prompt) + RESERVED_TOKENS, window), window)
     user_message = {"role": "user", "content": prompt}
     image = content_blocks.extract_image(messages)
     if image:
@@ -253,6 +255,7 @@ def complete(frontier_model: str, messages: list[dict], tools: list[dict], on_te
         "stream": on_text is not None,
         "format": "json",
         "options": {"num_ctx": num_ctx},
+        "keep_alive": keep_alive(),
     }
     try:
         # Shared with backends.ollama.OllamaBackend.generate() (see
