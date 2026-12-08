@@ -70,10 +70,10 @@ def test_an_8gb_mac_gets_a_small_model():
     assert set(_picks(M1_8).values()) == {"qwen2.5-coder:3b"}
 
 
-def test_a_big_mac_gets_the_mixture_of_experts_coder_and_separate_models():
+def test_a_big_mac_gets_the_mixture_of_experts_coder_for_every_job():
+    # asked for: "if a model can do all the jobs then that can also be considered"
     picks = _picks(M4_PRO_48)
-    assert picks["coding"] == "qwen3-coder:30b"
-    assert picks["docs"] != picks["coding"]  # room for more than one model at once
+    assert set(picks[m] for m in ("coding", "docs", "general")) == {"qwen3-coder:30b"}
 
 
 def test_a_cpu_only_machine_gets_models_fast_enough_to_use():
@@ -82,9 +82,13 @@ def test_a_cpu_only_machine_gets_models_fast_enough_to_use():
         assert tokens_per_second(entry, CPU_16) >= MIN_TOKENS_PER_SECOND
 
 
-def test_a_discrete_gpu_with_plenty_of_ram_keeps_separate_models():
-    picks = _picks(RTX_4090)
-    assert len(set(picks.values())) > 1  # VRAM plus spare RAM holds more than one
+def test_a_separate_model_is_kept_only_where_it_is_better_than_the_coder():
+    from localforge.catalog import share_text_model
+
+    coder = next(e for e in load_catalog() if e.name == "qwen2.5-coder:7b")
+    better_docs = next(e for e in load_catalog() if e.modality == "docs" and e.quality_tier > coder.quality_tier)
+    shared = share_text_model({"coding": coder, "docs": better_docs}, RTX_4090)
+    assert shared["docs"].name == better_docs.name  # better at docs and it fits beside the coder
 
 
 def test_installed_models_are_never_swapped_for_the_shared_one():

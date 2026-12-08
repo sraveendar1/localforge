@@ -202,7 +202,8 @@ def _auto(tmp_path, monkeypatch, installed=(), pull_ok=True):
     entry = lambda name: types.SimpleNamespace(name=name)
     monkeypatch.setattr(serve, "OllamaBackend", lambda: types.SimpleNamespace(is_running=lambda: True))
     monkeypatch.setattr(serve, "_installed_model_names", lambda o: set(installed))
-    monkeypatch.setattr(serve, "recommendations", lambda hw, installed=None: {"coding": entry("qwen2.5-coder:7b"), "docs": entry("qwen2.5-coder:7b"), "general": entry("qwen2.5-coder:7b")})
+    from tests.test_model_advice import M4_16  # a 16 GB Mac: one qwen2.5-coder:7b for everything
+    monkeypatch.setattr(serve, "detect_hardware", lambda: M4_16)
     pulled, chosen = [], []
     monkeypatch.setattr(server, "_pull_model", lambda name, use_as, ctx="": (pulled.append((name, ctx)), pull_ok)[1])
     monkeypatch.setattr(server, "_choose_orchestrator", lambda model, typed=False: chosen.append(model))

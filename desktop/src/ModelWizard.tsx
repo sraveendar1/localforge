@@ -263,6 +263,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
   const advanced = wantAdvanced || pinned.length > 0;
 
   const [confirmReset, setConfirmReset] = useState(false);
+  const [showOthers, setShowOthers] = useState(false);  // the planner step: models other than the recommended one
   // How changes are approved. A new project has to answer this (nothing is pre-selected); changing
   // models later shows the current setting.
   const [approval, setApproval] = useState<"manual" | "auto" | null>(mode === "edit" ? (chat.autoApprove ? "auto" : "manual") : null);
@@ -420,6 +421,38 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
   );
 
   // ---- the planning model ------------------------------------------------------------------
+  // The one LocalForge recommends for this computer comes first, on its own; the rest are folded away.
+  const RECOMMENDED = "Recommended planner";
+  const recInstalled = localOptions.find(o => o.roles?.includes(RECOMMENDED) && !o.problem);
+  const recDownload = recInstalled ? undefined : ollama.suggested.find(m => m.roles.includes(RECOMMENDED) && !m.problem);
+  const recommended = recInstalled ? recInstalled.id.replace(/^ollama(_chat)?\//, "") : recDownload?.name;
+  const recPull = recDownload ? pullOf(chat.pulls, recDownload.name, "orchestrator") : undefined;
+  const recActive = !!recInstalled && recInstalled.id === chat.model && planning;
+  const recommendedCard = recommended ? (
+    <div className="mt-1 rounded-sm border border-mx-bright bg-mx-dim/30 p-3" data-testid="recommended-planner">
+      <div className="text-[10px] uppercase tracking-wide text-mx-muted">Recommended for this computer</div>
+      <div className="mt-1 flex flex-wrap items-center gap-2">
+        <span className="text-sm font-semibold text-mx-bright">{recommended}</span>
+        <RoleTags roles={(recInstalled?.roles ?? recDownload?.roles ?? []).filter(r => r !== RECOMMENDED)} />
+        <span className="flex-1" />
+        {recActive ? (
+          <span className="text-xs text-mx-green" data-testid="recommended-active">✓ Planning</span>
+        ) : recInstalled ? (
+          <button type="button" disabled={disabled} data-testid="use-recommended"
+            onClick={() => { setBusy(`orch:${recInstalled.id}`); send({ type: "setup_choose_orchestrator", model: recInstalled.id }); }}
+            className="rounded-sm border border-mx-mid px-3 py-1 text-xs text-mx-green hover:border-mx-bright hover:text-mx-bright disabled:opacity-50">Use it</button>
+        ) : (
+          <button type="button" disabled={disabled || isPulling(recPull)} data-testid="use-recommended"
+            onClick={() => pull(recDownload!.name, { orchestrator: true }, "orchestrator")}
+            className="rounded-sm border border-mx-mid px-3 py-1 text-xs text-mx-green hover:border-mx-bright hover:text-mx-bright disabled:opacity-50">
+            {isPulling(recPull) ? "Downloading…" : `Download & use (${gb(recDownload!.diskGb)})`}
+          </button>
+        )}
+      </div>
+      <p className="mt-1 text-[11px] text-mx-muted">Fast enough to plan every step, and fits in memory beside the models that do the writing.</p>
+      {recPull && <PullStatus pull={recPull} />}
+    </div>
+  ) : null;
   const cloudOpts = pickedProvider ? optionsFor(pickedProvider.id) : [];
   const stepModel = pickedProvider ? (
     <div className="space-y-3">
@@ -444,7 +477,15 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
         <p className="text-sm text-mx-amber">Ollama isn't running yet. Go back one step to install or start it.</p>
       ) : (
         <>
-            <p className="mt-1 text-xs text-mx-muted">
+            {recommendedCard}
+            {recommended && (
+              <button type="button" data-testid="show-other-planners" onClick={() => setShowOthers(v => !v)}
+                className="mt-3 text-xs text-mx-green underline hover:text-mx-bright">
+                {showOthers ? "Hide the other models" : `Choose a different model (${localOptions.length + ollama.suggested.length})`}
+              </button>
+            )}
+            {(!recommended || showOthers) && (<>
+            <p className="mt-2 text-xs text-mx-muted">
               Small models are often unreliable at planning; a paid model is the safer choice. A model that isn't recommended for this
               computer won't be downloaded; you'll be told why if you pick one.
             </p>
@@ -514,6 +555,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
                 ctx="orchestrator"
               />
             </div>
+            </>)}
         </>
       )}
     </div>
@@ -559,7 +601,60 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
     </div>
   );
 
-  const stepWriters = (
+  // Automatic: one short plan. Which model does which job (one model often does them all), what is
+  // already here, and one button that downloads whatever is missing.
+  const autoRows = TASKS.filter(([m]) => ["coding", "docs", "general"].includes(m) && targets[m]?.autoModel && targets[m].target === "auto");
+  const byModel = new Map<string, { jobs: string[]; installed: boolean; diskGb: number }>();
+  for (const [m, label] of autoRows) {
+    const t = targets[m];
+    const row = byModel.get(t.autoModel!) ?? { jobs: [], installed: !!t.installed, diskGb: t.diskGb ?? 0 };
+    row.jobs.push(label);
+    byModel.set(t.autoModel!, row);
+  }
+  const missing = [...byModel.entries()].filter(([, r]) => !r.installed);
+  const missingGb = missing.reduce((n, [, r]) => n + r.diskGb, 0);
+  const autoRun = chat.autoSetup;
+  const autoBusy = !!autoRun && (autoRun.state === "choosing" || autoRun.state === "downloading");
+  const autoPlan = (
+    <div className="space-y-3" data-testid="auto-plan">
+      <div className="rounded-sm border border-mx-dim bg-mx-panel2 p-3">
+        {[...byModel.entries()].map(([name, r]) => {
+          const p = pullOf(chat.pulls, name, "auto-setup");
+          return (
+            <div key={name} className="py-1" data-testid={`auto-plan-${name}`}>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-semibold text-mx-bright">{name}</span>
+                <span className={"text-[11px] " + (r.installed ? "text-mx-green" : "text-mx-amber")}>{r.installed ? "✓ on this computer" : `⬇ ${gb(r.diskGb)} to download`}</span>
+              </div>
+              <div className="text-xs text-mx-mid">{r.jobs.length === autoRows.length && r.jobs.length > 1 ? "Does all the writing: " : ""}{r.jobs.join(" · ")}</div>
+              {p && <PullStatus pull={p} />}
+            </div>
+          );
+        })}
+        {byModel.size === 0 && <p className="text-xs text-mx-muted">Looking for the right models…</p>}
+      </div>
+      {missing.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" data-testid="auto-download" disabled={disabled || autoBusy || !setup.ollama.running}
+            onClick={() => send({ type: "auto_free_setup", keep_planner: true })}
+            className="rounded-sm border border-mx-bright px-3 py-1 text-xs text-mx-bright hover:bg-mx-dim/40 disabled:opacity-50">
+            {autoBusy ? "Downloading…" : `Download ${gb(missingGb)} and use ${missing.length === 1 ? "it" : "them"}`}
+          </button>
+          <span className="text-[11px] text-mx-muted">until then, models already on this computer do the work</span>
+        </div>
+      ) : byModel.size > 0 ? (
+        <p className="text-xs text-mx-green" data-testid="auto-ready">✓ Everything is on this computer. Nothing to download.</p>
+      ) : null}
+      {autoRun && autoRun.message && <p className={"text-xs " + (autoRun.state === "failed" ? "text-mx-red" : "text-mx-mid")}>{autoRun.message}</p>}
+    </div>
+  );
+
+  const stepWriters = !advanced ? (
+    <div className="space-y-3">
+      <p className="text-sm text-mx-mid">LocalForge picked these for this computer. One model does every job it's good at, so less memory and fewer downloads.</p>
+      {autoPlan}
+    </div>
+  ) : (
     <div className="space-y-3">
       <p className="text-sm text-mx-mid">
         {advanced ? "Use Change on a row to pick its model. Rows you leave alone stay automatic." : "These are LocalForge's picks for this computer. Anything missing downloads the first time it's needed, or now."}

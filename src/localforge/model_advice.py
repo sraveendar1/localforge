@@ -111,15 +111,18 @@ def _writers(hw: HardwareProfile, installed: set[str] | None, catalog: list[Mode
     return result
 
 
+def _sentence(notes: list[str]) -> str:
+    text = "; ".join(notes)
+    return text[:1].upper() + text[1:] + "."  # not .capitalize(): it lowercases "GB" and model names
+
+
 def _memory_note(models: list[ModelEntry], hw: HardwareProfile) -> str | None:
     distinct = {e.name: e for e in models}
     need = sum(running_gb(e) for e in distinct.values())
     room = resident_capacity_gb(hw)
     if len(distinct) < 2 or need <= room:
         return None
-    names = ", ".join(sorted(distinct))
-    return (f"together with the other models in use ({names}) it needs about {need:.0f} GB, more than the "
-            f"{room:.0f} GB this computer can keep loaded, so models will be swapped in and out, which is slow")
+    return f"won't stay loaded beside your other models (~{need:.0f} GB, {room:.0f} GB available)"
 
 
 def planner_warning(name: str, hw: HardwareProfile, installed: set[str] | None = None, catalog: list[ModelEntry] | None = None) -> str | None:
@@ -133,14 +136,12 @@ def planner_warning(name: str, hw: HardwareProfile, installed: set[str] | None =
     notes = []
     tps = tokens_per_second(entry, hw)
     if tps < PLANNER_COMFORTABLE_TPS and b is not None and tokens_per_second(b, hw) >= tps * FASTER_BY:
-        notes.append(f"it writes about {tps:.0f} tokens/s here, slow for a planner, which runs at every step")
-    memory = _memory_note([entry, *_writers(hw, installed, catalog, entry).values()], hw)
+        notes.append(f"slower here (~{tps:.0f} tokens/s; {better} ~{tokens_per_second(b, hw):.0f})")
+    # Judged as if adopted: the roles it can take over move to it.
+    memory = _memory_note([entry, *_writers(hw, None, catalog, entry).values()], hw)
     if memory:
         notes.append(memory)
-    if not notes:
-        return None
-    tip = f" Recommended: {better} (about {tokens_per_second(b, hw):.0f} tokens/s)." if b is not None else ""
-    return "Slow here: " + "; ".join(notes) + "." + tip
+    return _sentence(notes) if notes else None
 
 
 def writer_warning(modality: str, name: str, hw: HardwareProfile, installed: set[str] | None = None,
@@ -154,10 +155,48 @@ def writer_warning(modality: str, name: str, hw: HardwareProfile, installed: set
     tps = tokens_per_second(entry, hw)
     fastest = max((tokens_per_second(e, hw) for e in candidates(modality, hw, catalog, installed) if e.runtime == "ollama"), default=0)
     if tps < WRITER_COMFORTABLE_TPS and fastest >= tps * FASTER_BY:
-        notes.append(f"it writes about {tps:.0f} tokens/s here")
+        notes.append(f"slower here (~{tps:.0f} tokens/s)")
     planner = _entry(planner_model.split("/", 1)[1], catalog) if planner_model.startswith(("ollama/", "ollama_chat/")) else None
     writers = _writers(hw, installed, catalog, planner, override=(modality, name))
     memory = _memory_note([*([planner] if planner else []), *writers.values()], hw)
     if memory:
         notes.append(memory)
-    return ("Slow here: " + "; ".join(notes) + ".") if notes else None
+    return _sentence(notes) if notes else None
+
+
+def automatic_plan(hw: HardwareProfile, installed: set[str] | None, planner_model: str = "",
+                   catalog: list[ModelEntry] | None = None) -> dict:
+    """What Automatic uses for each writing role on this machine, and what it would download.
+
+    The best balanced pick per role, counted together with a local planner, with one model doing
+    every job it's at least as good at (share_text_model); an installed model of at least the same
+    quality stands in for a download. The side panels, the wizard and the running task all read the
+    same answer, so the screen says what will really run.
+
+    Returns {"roles": {role: {"model", "installed", "disk_gb"}}, "downloads": [names], "download_gb"}."""
+    catalog = catalog if catalog is not None else load_catalog()
+    planner = None
+    if planner_model.startswith(("ollama/", "ollama_chat/")):
+        planner = _entry(planner_model.split("/", 1)[1], catalog)
+    ideal: dict[str, ModelEntry | None] = {}
+    for modality in TEXT_MODALITIES:
+        try:
+            ideal[modality] = best_match(modality, hw, catalog)
+        except NoFittingModelError:
+            ideal[modality] = None
+    shared = share_text_model(ideal, hw, None, planner=planner) if ideal.get("coding") else ideal
+    roles: dict[str, dict] = {}
+    for modality in TEXT_MODALITIES:
+        entry = shared.get(modality)
+        if entry is None:
+            continue
+        if installed is not None and entry.name not in installed:
+            same_or_better = [c for c in candidates(modality, hw, catalog, installed)
+                              if c.name in installed and c.runtime == "ollama" and c.quality_tier >= entry.quality_tier]
+            if same_or_better:
+                entry = max(same_or_better, key=lambda c: (c.quality_tier, tokens_per_second(c, hw)))
+        roles[modality] = {"model": entry.name, "installed": installed is not None and entry.name in installed,
+                           "disk_gb": entry.disk_gb}
+    downloads = sorted({r["model"] for r in roles.values() if not r["installed"]})
+    size = {r["model"]: r["disk_gb"] for r in roles.values()}
+    return {"roles": roles, "downloads": downloads, "download_gb": round(sum(size[d] for d in downloads), 1)}

@@ -28,7 +28,7 @@ def test_a_small_mac_is_recommended_a_planner_that_fits_beside_the_writer():
 
 def test_a_slow_planner_is_warned_about_with_the_faster_choice_named():
     warning = model_advice.planner_warning("gemma3:27b", M4_MAX_64)
-    assert warning.startswith("Slow here:") and "tokens/s" in warning and "Recommended: qwen3-coder:30b" in warning
+    assert warning.startswith("Slower here") and "tokens/s" in warning and "qwen3-coder:30b ~" in warning
 
 
 def test_the_recommended_planner_gets_no_warning():
@@ -42,7 +42,7 @@ def test_a_model_that_cannot_run_here_is_left_to_the_refusal_not_warned():
 
 def test_a_writer_pinned_so_models_cannot_all_stay_loaded_is_warned():
     warning = model_advice.writer_warning("docs", "mistral-small3.2:24b", M4_MAX_64, None, "ollama/gemma3:27b")
-    assert warning and "swapped in and out" in warning and "GB" in warning
+    assert warning and "won't stay loaded" in warning.lower() and "GB" in warning
     assert model_advice.writer_warning("docs", "mistral-small3.2:24b", M4_MAX_64, None, "ollama/qwen3-coder:30b") is None
 
 
@@ -58,8 +58,34 @@ def test_the_app_marks_the_recommended_planner_and_warns_on_writers(monkeypatch)
     monkeypatch.setattr(serve.model_fit, "installed_sizes", lambda: {"gemma3:27b": 17.4, "qwen3-coder:30b": 18.6, "mistral-small3.2:24b": 15.0})
     monkeypatch.setenv(config.FRONTIER_MODEL_ENV_VAR, "ollama/gemma3:27b")
     rows = {r["name"]: r for r in serve._delegate_options("docs")["local"]}
-    assert rows["mistral-small3.2:24b"]["warning"] and "swapped" in rows["mistral-small3.2:24b"]["warning"]
+    assert rows["mistral-small3.2:24b"]["warning"] and "stay loaded" in rows["mistral-small3.2:24b"]["warning"]
     assert sum(r["recommended"] for r in rows.values()) <= 1
     suggested = serve._suggested_local_models(M4_MAX_64, {"gemma3:27b": 17.4})
     tagged = [r["name"] for r in suggested if serve.RECOMMENDED_PLANNER in r["roles"]]
     assert tagged == ["qwen3-coder:30b"] and suggested[0]["name"] == "qwen3-coder:30b"
+
+
+def test_automatic_uses_one_model_for_everything_when_it_is_good_enough():
+    plan = model_advice.automatic_plan(M4_MAX_64, {"gemma3:27b", "qwen3-coder:30b", "mistral-small3.2:24b"}, "ollama/qwen3-coder:30b")
+    assert {r["model"] for r in plan["roles"].values()} == {"qwen3-coder:30b"} and plan["downloads"] == []
+
+
+def test_automatic_downloads_the_good_model_when_none_is_installed():
+    plan = model_advice.automatic_plan(M4_MAX_64, {"qwen2.5-coder:7b"}, "claude-sonnet-5-5")
+    assert plan["downloads"] == ["qwen3-coder:30b"] and plan["download_gb"] > 10
+
+
+def test_an_installed_model_as_good_as_the_pick_saves_the_download():
+    plan = model_advice.automatic_plan(M4_16, {"qwen2.5-coder:7b"}, "")
+    assert plan["downloads"] == [] and plan["roles"]["coding"]["installed"]
+
+
+def test_the_panels_show_what_automatic_really_runs(monkeypatch):
+    from localforge import serve
+
+    monkeypatch.setattr(serve, "detect_hardware", lambda: M4_MAX_64)
+    monkeypatch.setattr(serve, "_installed_model_names", lambda *_: {"gemma3:27b", "qwen3-coder:30b", "mistral-small3.2:24b"})
+    monkeypatch.setenv(config.FRONTIER_MODEL_ENV_VAR, "ollama/qwen3-coder:30b")
+    snap = serve._advanced_model_snapshot()
+    assert snap["general"]["auto_model"] == "qwen3-coder:30b"  # not the installed gemma3:27b it used to say
+    assert "qwen3-coder:30b" in snap["docs"]["description"]

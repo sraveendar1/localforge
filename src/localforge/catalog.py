@@ -327,13 +327,19 @@ def share_text_model(
             continue
         if other.name in loaded:
             continue
+        on_disk = installed is not None and other.name in installed
+        fallback_on_disk = installed is None or fallback.name in installed
+        may_share = not on_disk or (share_installed and fallback_on_disk)
+        # One model for every job when it's at least as good (asked for: "if a model can do all
+        # the jobs then that can also be considered"): fewer downloads, less memory, no swapping.
+        if may_share and fallback.quality_tier >= other.quality_tier:
+            shared[modality] = fallback
+            continue
         if used + running_gb(other) <= budget:
             used += running_gb(other)
             loaded.add(other.name)
             continue
-        on_disk = installed is not None and other.name in installed
-        fallback_on_disk = installed is None or fallback.name in installed
-        if not on_disk or (share_installed and fallback_on_disk):
+        if may_share:
             shared[modality] = fallback
         else:
             used += running_gb(other)  # kept (no download), and it does take memory

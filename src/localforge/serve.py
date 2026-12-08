@@ -467,7 +467,11 @@ def _advanced_model_snapshot() -> dict:
     """Current delegate target for every modality, for the Active LLMs
     panel and the /advanced-model chat command alike."""
     installed = _installed_model_names(OllamaBackend())
-    recs = recommendations(detect_hardware(), installed=installed)
+    hardware = detect_hardware()
+    # Automatic rows show what will really run: the same plan the running task and the wizard use.
+    plan = _quietly(model_advice.automatic_plan, hardware, installed, os.environ.get(config.FRONTIER_MODEL_ENV_VAR, "")) or {"roles": {}}
+    recs = recommendations(hardware, installed=installed)
+    recs.update({m: next((e for e in load_catalog() if e.name == r["model"]), recs.get(m)) for m, r in plan["roles"].items()})
     snapshot = {}
     for m in delegate_target.ALL_MODALITIES:
         row = {
@@ -1402,7 +1406,7 @@ class StdioServer:
                 self.emit("session_check", steps=steps, ok=not any(x["state"] == "fail" for x in steps), model=self.frontier_model)
             threading.Thread(target=_session, daemon=True).start()
         elif message_type == "auto_free_setup":
-            threading.Thread(target=self._auto_free_setup, daemon=True).start()
+            threading.Thread(target=self._auto_free_setup, args=(bool(message.get("keep_planner")),), daemon=True).start()
         elif message_type == "install_cli":
             threading.Thread(target=self._install_cli, args=(str(message.get("provider", "")),), daemon=True).start()
         elif message_type == "cancel_pull":
@@ -1951,7 +1955,7 @@ class StdioServer:
         self._setup_result(True, f"Signed in to {name}. You can send your message again.")
         return True
 
-    def _auto_free_setup(self) -> None:
+    def _auto_free_setup(self, keep_planner: bool = False) -> None:
         """No paid model: let LocalForge pick everything. The planner and the writers come from the same
         balanced choice the rest of the app uses (`recommendations()`: the best that runs well on this
         machine, already-installed models first, one shared model when two won't fit in memory), every
@@ -1970,23 +1974,37 @@ class StdioServer:
                 return
             installed = _installed_model_names(ollama)
             hardware = detect_hardware()
-            recs = recommendations(hardware, installed=installed)
-            writers = {m: recs[m].name for m in delegate_target.MODALITIES if recs.get(m)}
-            # The planner runs at every step: the fastest reliable model that fits beside the writers.
-            planner = model_advice.recommended_planner(hardware, installed) or writers.get("general") or writers.get("coding") or writers.get("docs")
-            if not planner:
+            if keep_planner:
+                # The writers only (Automatic with a planner already chosen, paid or local).
+                plan = model_advice.automatic_plan(hardware, installed, self.frontier_model)
+                planner = None
+            else:
+                # The planner runs at every step: the fastest reliable model that fits beside the writers.
+                planner = model_advice.recommended_planner(hardware, installed)
+                plan = model_advice.automatic_plan(hardware, installed, f"ollama/{planner}" if planner else "")
+            writers = {m: r["model"] for m, r in plan["roles"].items()}
+            if not keep_planner:
+                planner = planner or writers.get("general") or writers.get("coding") or writers.get("docs")
+            if not writers or (not keep_planner and not planner):
                 say("failed", "No open-weight model fits this computer's memory and disk, so a free setup isn't possible here. A paid model would still work.")
                 return
             for modality in delegate_target.MODALITIES:
                 delegate_target.clear(modality)  # every task type on automatic
-            needed = list(dict.fromkeys([planner, *writers.values()]))
+            needed = list(dict.fromkeys([*([planner] if planner else []), *writers.values()]))
             missing = [n for n in needed if n not in installed and f"{n}:latest" not in installed]
-            say("downloading" if missing else "choosing", f"Planner: {planner}. Writers: " + ", ".join(f"{m} {n}" for m, n in writers.items()) + ".",
+            say("downloading" if missing else "choosing", (f"Planner: {planner}. " if planner else "") + "Writers: " + ", ".join(f"{m} {n}" for m, n in writers.items()) + ".",
                 planner=planner, writers=writers, downloads=missing)
             for name in missing:
                 if not self._pull_model(name, None, ctx="auto-setup"):
                     say("failed", f"Stopped: {name} wasn't downloaded. Nothing else was changed; you can try again or pick models yourself (Advanced).")
                     return
+            if keep_planner:
+                self._emit_advanced_model()
+                self._emit_setup_status()
+                names = sorted(set(writers.values()))
+                say("done", f"All set: {names[0]} does all the writing." if len(names) == 1 else f"All set: {', '.join(names)} do the writing.",
+                    planner=None, writers=writers)
+                return
             self._choose_orchestrator(f"ollama/{planner}")
             self._emit_advanced_model()
             say("done", f"All set: {planner} plans the work" + (f" and also writes it" if set(writers.values()) == {planner} else f"; {', '.join(sorted(set(writers.values()) - {planner}))} also write") + ". Everything runs on this computer, free.",
