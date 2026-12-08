@@ -27,23 +27,32 @@ def test_a_usage_limit_or_an_api_key_route_is_not_a_signin_problem():
     assert not serve._signin_expired(EXPIRED, None)
 
 
-def test_relogin_runs_the_cli_login_then_checks_it(monkeypatch):
+def _fake_claude(tmp_path, monkeypatch, body: str):
+    """A stand-in `claude` on the PATH: the sign-in runs it as a real process (streamed output)."""
+    import os
+    import stat
+    exe = tmp_path / "claude"
+    exe.write_text("#!/bin/sh\necho \"$@\" > " + str(tmp_path / "args") + "\n" + body)
+    exe.chmod(exe.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+
+
+def test_relogin_runs_the_cli_login_then_checks_it(monkeypatch, tmp_path):
     s = _server()
-    calls = []
+    _fake_claude(tmp_path, monkeypatch, "echo 'Login successful.'\nexit 0\n")
     monkeypatch.setattr(cli_transport, "available", lambda p: True)
     monkeypatch.setattr(cli_transport, "probe", lambda p: (True, ""))
-    monkeypatch.setattr(subprocess, "run", lambda cmd, **k: calls.append(cmd) or types.SimpleNamespace(returncode=0, stdout="", stderr=""))
-    s._relogin("anthropic")
-    assert calls == [["claude", "auth", "login"]]
+    assert s._relogin("anthropic") is True
+    assert (tmp_path / "args").read_text().strip() == "auth login"
     assert ("signin_needed", {"provider": ""}) in s.events
     assert s.events[-1][0] == "setup_result" and s.events[-1][1]["ok"]
 
 
-def test_relogin_reports_a_failed_or_unanswering_login(monkeypatch):
+def test_relogin_reports_a_failed_or_unanswering_login(monkeypatch, tmp_path):
     s = _server()
+    _fake_claude(tmp_path, monkeypatch, "echo cancelled\nexit 1\n")
     monkeypatch.setattr(cli_transport, "available", lambda p: True)
-    monkeypatch.setattr(subprocess, "run", lambda cmd, **k: types.SimpleNamespace(returncode=1, stdout="", stderr="cancelled"))
-    s._relogin("anthropic")
+    assert s._relogin("anthropic") is False
     assert s.events[-1][1]["ok"] is False and "cancelled" in s.events[-1][1]["message"]
 
 

@@ -149,6 +149,8 @@ export type ChatState = {
   setupChecks: SetupChecks | null;
   ollamaInstall: OllamaInstall | null;
   setupResult: SetupResult | null;
+  // A sign-in in progress: the page to open (if the browser didn't) and whether a code may be asked for.
+  signinLink: { provider: string; url: string; codePrompt: boolean } | null;
   sessionCheck: { steps: { id: string; label: string; state: string; detail: string; fix: string }[]; ok: boolean; model: string } | null;
   signinNeeded: string;
   connectors: Connector[];
@@ -229,6 +231,7 @@ export const initialState: ChatState = {
   setupChecks: null,
   ollamaInstall: null,
   setupResult: null,
+  signinLink: null,
   signinNeeded: "",
   connectors: [],
   installedModels: null,
@@ -687,6 +690,8 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
       } };
     case "connector_result":
       return { ...state, connectorResult: { id: String(ev.id ?? ""), ok: !!ev.ok, message: String(ev.message ?? ""), n: (state.connectorResult?.n ?? 0) + 1 } };
+    case "signin_link":
+      return { ...state, signinLink: ev.url ? { provider: String(ev.provider ?? ""), url: String(ev.url), codePrompt: !!ev.code_prompt } : null };
     case "signin_needed":
       return { ...state, signinNeeded: String(ev.provider ?? "") };
     case "voice_transcript":

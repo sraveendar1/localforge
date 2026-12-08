@@ -239,6 +239,7 @@ def _setup_status(model: str, cli_provider: str | None) -> dict:
 
 
 DISK_WARN_MARGIN_GB = 2.0
+LOGIN_TIMEOUT_SECONDS = 300
 
 
 def _setup_checks(model: str, cli_provider: str | None, root: Path) -> list[dict]:
@@ -1277,6 +1278,8 @@ class StdioServer:
                 steps = _session_check(self.frontier_model, self.cli_provider)
                 self.emit("session_check", steps=steps, ok=not any(x["state"] == "fail" for x in steps), model=self.frontier_model)
             threading.Thread(target=_session, daemon=True).start()
+        elif message_type == "signin_code":
+            self._signin_code(str(message.get("code", "")))
         elif message_type == "relogin":
             threading.Thread(target=self._relogin, args=(str(message.get("provider", "")),), daemon=True).start()
         elif message_type == "setup_use_login":
@@ -1739,35 +1742,90 @@ class StdioServer:
             ok, text = connectors.upload(self.root, message, allow_protected=pending["protected"] and confirm_main)
         self._push_said(ok, text)
 
-    def _relogin(self, provider: str) -> None:
-        """Sign in again with the provider's own CLI: it opens the browser, and we wait for it to finish,
-        then check the login really answers before saying it worked."""
+    def _relogin(self, provider: str, then: Callable[[], None] | None = None) -> bool:
+        """Sign in again with the provider's own CLI (`claude auth login`). It opens the browser; if it
+        can't, it prints a link and may ask for a code. Both used to be swallowed (the output was only
+        read at the end, and stdin was closed), so the sign-in looked dead. Now the link reaches the app
+        as `signin_link` (shown as a button), a pasted code goes back through `signin_code`, and the
+        login is checked to really answer before it's called done. True when signed in."""
+        import re
         import subprocess
 
         spec = config.FRONTIER_CLI_AUTH.get(provider) if provider in _SETUP_PROVIDERS else None
         if spec is None:
-            return self._setup_result(False, f"Unknown provider {provider!r}.")
+            self._setup_result(False, f"Unknown provider {provider!r}.")
+            return False
         if not cli_transport.available(provider):
-            return self._setup_result(False, cli_transport.requirements_message(provider))
+            self._setup_result(False, cli_transport.requirements_message(provider))
+            return False
         args = spec.get("login_args")
+        name = _PROVIDER_LABELS.get(provider, provider.title())
         if not args:
-            return self._setup_result(False, f"`{spec['command']}` can't open its sign-in from here: {spec['login_hint']}, then click “Sign in again” once more to check it.")
-        self.emit("system_text", text=f"Opening your browser to sign in to {provider.title()}… finish there and this window will carry on.")
+            self._setup_result(False, f"`{spec['command']}` can't open its sign-in from here: {spec['login_hint']}, then click “Sign in again” once more to check it.")
+            return False
+        command = shutil.which(spec["command"]) or spec["command"]
+        self.emit("system_text", text=f"Opening your browser to sign in to {name}… finish there and this window will carry on.")
         try:
-            done = subprocess.run([spec["command"], *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=300)
-            if done.returncode != 0:
-                tail = (done.stderr or done.stdout or "").strip().splitlines()[-1:] or ["it stopped without signing in"]
-                return self._setup_result(False, f"Sign-in didn't finish: {tail[0][:200]}. Try again.")
-        except subprocess.TimeoutExpired:
-            return self._setup_result(False, "Sign-in timed out after 5 minutes. Click “Sign in again” to retry.")
+            proc = subprocess.Popen([command, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         except OSError as exc:
-            return self._setup_result(False, f"Couldn't start `{spec['command']}`: {exc}")
+            self._setup_result(False, f"Couldn't start `{spec['command']}`: {exc}")
+            return False
+        self._login_proc = proc
+        seen = bytearray()
+        shown: set[str] = set()
+
+        def read() -> None:
+            while chunk := os.read(proc.stdout.fileno(), 4096):
+                seen.extend(chunk)
+                text = seen.decode("utf-8", "replace")
+                for match in re.finditer(r"https://\S+", text):
+                    url, after = match.group(0), text[match.end():match.end() + 1]
+                    if url not in shown and after.isspace():  # only a complete link (a chunk can end mid-link)
+                        shown.add(url)
+                        self.emit("signin_link", provider=provider, url=url, code_prompt="code" in text.lower())
+
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+        try:
+            proc.wait(timeout=LOGIN_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            self._end_login()
+            self._setup_result(False, "Sign-in timed out after 5 minutes. Click “Sign in again” to retry.")
+            return False
+        reader.join(2)
+        self._end_login()
+        if proc.returncode != 0:
+            tail = seen.decode("utf-8", "replace").strip().splitlines()[-1:] or ["it stopped without signing in"]
+            self._setup_result(False, f"Sign-in didn't finish: {tail[0][:200]}. Try again.")
+            return False
         works, why = cli_transport.probe(provider)
         if not works:
-            return self._setup_result(False, f"Signed in, but `{spec['command']}` still doesn't answer: {why[:200]}")
+            self._setup_result(False, f"Signed in, but `{spec['command']}` still doesn't answer: {why[:200]}")
+            return False
         self.emit("signin_needed", provider="")
+        if then:
+            then()
+            return True
         self._emit_setup_status()
-        self._setup_result(True, f"Signed in to {provider.title()}. You can send your message again.")
+        self._setup_result(True, f"Signed in to {name}. You can send your message again.")
+        return True
+
+    def _end_login(self) -> None:
+        self._login_proc = None
+        self.emit("signin_link", provider="", url="", code_prompt=False)
+
+    def _signin_code(self, code: str) -> None:
+        """The code the sign-in page showed, pasted into the app, handed to the waiting CLI."""
+        proc = getattr(self, "_login_proc", None)
+        code = code.strip()
+        if not proc or proc.poll() is not None or not code or len(code) > 4096 or "\n" in code:
+            return
+        try:
+            proc.stdin.write(code.encode() + b"\n")
+            proc.stdin.flush()
+        except OSError:
+            pass
 
     def _use_login(self, provider: str) -> None:
         """Use a provider's own CLI login (a subscription) as the orchestrator,
@@ -1780,12 +1838,20 @@ class StdioServer:
             return self._setup_result(False, f"Unknown provider {provider!r}.")
         if not cli_transport.available(provider):
             return self._setup_result(False, cli_transport.requirements_message(provider))
-        works, why = cli_transport.probe(provider)
-        if not works:
-            return self._setup_result(False, f"`{spec['command']}` didn't answer: {why}. {cli._cli_failure_advice(provider, why)}")
         model = config.FRONTIER_MODEL_CHOICES[provider][0]
-        self._make_default_orchestrator(model, {config.AUTH_METHOD_ENV_VAR: config.AUTH_CLI_LOGIN, config.FRONTIER_PROVIDER_ENV_VAR: provider})
-        self._setup_result(True, f"Using your {spec['command']} login: {model} will plan and review your work (it draws on your subscription).")
+
+        def save() -> None:
+            self._make_default_orchestrator(model, {config.AUTH_METHOD_ENV_VAR: config.AUTH_CLI_LOGIN, config.FRONTIER_PROVIDER_ENV_VAR: provider})
+            self._setup_result(True, f"Using your {spec['command']} login: {model} will plan and review your work (it draws on your subscription).")
+
+        works, why = cli_transport.probe(provider)
+        if works:
+            return save()
+        if cli_transport.looks_like_limit(why):
+            return self._setup_result(False, f"`{spec['command']}` didn't answer: {why}. {cli._cli_failure_advice(provider, why)}")
+        # Signed out (or never signed in): start the web sign-in right here instead of sending the
+        # user to a terminal, then use the login once it really answers.
+        self._relogin(provider, then=save)
 
     def _choose_orchestrator(self, model: str, typed: bool = False) -> None:
         """Pick one of the orchestrators that can run here (as listed in the

@@ -250,9 +250,18 @@ def test_a_signed_out_login_is_not_saved(tmp_path, monkeypatch):
     monkeypatch.setattr(serve_module.cli_transport, "available", lambda p: True)
     monkeypatch.setattr(serve_module.cli_transport, "probe", lambda p: (False, "Not logged in · Please run /login"))
     server, out = _server(tmp_path)
+    started = []
+
+    def sign_in_not_finished(provider, then=None):  # the web sign-in it now starts, abandoned
+        started.append(provider)
+        server._setup_result(False, "Sign-in didn't finish: it stopped without signing in. Try again.")
+        return False
+
+    monkeypatch.setattr(server, "_relogin", sign_in_not_finished)
     server._use_login("anthropic")
     res = _last(out, "setup_result")
-    assert res["ok"] is False and "claude login" in res["message"]
+    assert started == ["anthropic"]  # signed out: the sign-in is started from the app
+    assert res["ok"] is False and "Sign-in didn't finish" in res["message"]
     assert not config.CONFIG_FILE.exists() and server.cli_provider is None
 
 

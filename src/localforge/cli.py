@@ -1239,19 +1239,46 @@ def _augment_path_for_gui_launch() -> None:
     """
     if platform.system() == "Windows":
         return
-    shell = os.environ.get("SHELL", "/bin/zsh")
-    try:
-        result = subprocess.run(
-            [shell, "-ilc", "echo -n $PATH"], capture_output=True, text=True, timeout=5,
-        )
-        shell_path = result.stdout.strip()
-    except Exception:  # noqa: BLE001 - best-effort only; keep the existing PATH on any failure
-        return
-    if not shell_path:
-        return
+    found = _login_shell_path()
     current = os.environ.get("PATH", "").split(os.pathsep)
-    merged = list(dict.fromkeys(current + shell_path.split(os.pathsep)))  # de-dup, preserve order
+    merged = list(dict.fromkeys(current + found + [str(d) for d in _usual_tool_dirs()]))  # de-dup, keep order
     os.environ["PATH"] = os.pathsep.join(p for p in merged if p)
+
+
+_PATH_START, _PATH_END = "__LOCALFORGE_PATH__", "__LOCALFORGE_END__"
+
+
+def _login_shell_path() -> list[str]:
+    """The PATH the user's own login shell ends up with. Hardened after "the Anthropic web login
+    doesn't work" in the packaged app: stdin is closed (it used to inherit the app's protocol
+    pipe, which an interactive shell can read from or wait on), the value is fenced by markers
+    (shell start-up files often print banners or prompts on stdout, which were merged into PATH),
+    `printf` is used (`echo -n` prints "-n" under sh), and a slow start-up gets a second, plainer try."""
+    shell = os.environ.get("SHELL") or ("/bin/zsh" if platform.system() == "Darwin" else "/bin/bash")
+    script = f"printf '{_PATH_START}%s{_PATH_END}' \"$PATH\""
+    for flags in ("-ilc", "-lc"):
+        try:
+            result = subprocess.run([shell, flags, script], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=8)
+        except Exception:  # noqa: BLE001 - best effort; the usual folders are added anyway
+            continue
+        out = result.stdout
+        if _PATH_START in out and _PATH_END in out:
+            value = out.split(_PATH_START, 1)[1].split(_PATH_END, 1)[0]
+            return [p for p in value.split(os.pathsep) if p.startswith("/")]
+    return []
+
+
+def _usual_tool_dirs() -> list[Path]:
+    """Where installers usually put `claude`, `codex`, `gemini`, `ollama`, `git` and node, for when
+    the login shell couldn't be asked. Only folders that exist are returned."""
+    home = Path.home()
+    dirs = [home / ".local" / "bin", home / ".claude" / "local", Path("/opt/homebrew/bin"), Path("/usr/local/bin"),
+            home / ".npm-global" / "bin", home / ".bun" / "bin", home / ".volta" / "bin", home / ".cargo" / "bin",
+            home / "Library" / "pnpm", home / ".deno" / "bin"]
+    nvm = home / ".nvm" / "versions" / "node"
+    if nvm.is_dir():
+        dirs += sorted((d / "bin" for d in nvm.iterdir() if (d / "bin").is_dir()), reverse=True)
+    return [d for d in dirs if d.is_dir()]
 
 
 @app.command()

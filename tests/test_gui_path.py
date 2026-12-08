@@ -17,11 +17,14 @@ def test_merges_in_whatever_the_login_shell_resolves(monkeypatch):
     monkeypatch.setenv("SHELL", "/bin/zsh")
 
     def fake_run(cmd, **kwargs):
-        assert cmd == ["/bin/zsh", "-ilc", "echo -n $PATH"]
-        return type("R", (), {"stdout": "/opt/homebrew/bin:/usr/bin:/bin:/Users/me/.claude/local"})()
+        assert cmd[:2] == ["/bin/zsh", "-ilc"] and "printf" in cmd[2]
+        assert kwargs.get("stdin") is cli_module.subprocess.DEVNULL  # never the app's protocol pipe
+        # start-up files that print a banner must not end up in PATH
+        return type("R", (), {"stdout": "Welcome!\n__LOCALFORGE_PATH__/opt/homebrew/bin:/usr/bin:/bin:/Users/me/.claude/local__LOCALFORGE_END__"})()
 
     monkeypatch.setattr(cli_module.subprocess, "run", fake_run)
     monkeypatch.setattr(cli_module.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(cli_module, "_usual_tool_dirs", lambda: [])
 
     cli_module._augment_path_for_gui_launch()
 
@@ -40,10 +43,23 @@ def test_a_failed_login_shell_leaves_path_untouched(monkeypatch):
         raise OSError("no such shell")
 
     monkeypatch.setattr(cli_module.subprocess, "run", raises)
+    monkeypatch.setattr(cli_module, "_usual_tool_dirs", lambda: [])
 
     cli_module._augment_path_for_gui_launch()
 
     assert os.environ["PATH"] == "/usr/bin:/bin"
+
+
+def test_a_noisy_shell_without_the_markers_adds_only_the_usual_folders(monkeypatch, tmp_path):
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.setattr(cli_module.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(cli_module.subprocess, "run", lambda cmd, **k: type("R", (), {"stdout": "oh-my-zsh says hi"})())
+    local_bin = tmp_path / ".local" / "bin"
+    local_bin.mkdir(parents=True)
+    monkeypatch.setattr(cli_module.Path, "home", lambda: tmp_path)
+    cli_module._augment_path_for_gui_launch()
+    parts = os.environ["PATH"].split(os.pathsep)
+    assert str(local_bin) in parts and "oh-my-zsh says hi" not in os.environ["PATH"]
 
 
 def test_windows_is_a_no_op(monkeypatch):
