@@ -66,7 +66,7 @@ export type SetupProvider = {
   label: string;
   keySet: boolean;
   keyUrl: string | null;
-  cli: { command: string; installed: boolean; installHint: string; loginHint: string } | null;
+  cli: { command: string; installed: boolean; installHint: string; loginHint: string; canInstall: boolean } | null;
 };
 export type SetupStatus = {
   needsSetup: boolean;
@@ -78,7 +78,7 @@ export type SetupStatus = {
     models: { name: string; problem: string | null }[];
     // Open-weight models not on disk yet: those that fit this machine, then some that don't
     // (with the reason, and they can't be downloaded from the app).
-    suggested: { name: string; diskGb: number; qualityTier: number; modality: string; problem: string | null }[];
+    suggested: { name: string; diskGb: number; qualityTier: number; modality: string; problem: string | null; roles: string[] }[];
     // What "Install Ollama" would download, for the confirmation (null: not offered here).
     install: { file: string; sizeMb: number; where: string; source: string } | null;
   };
@@ -105,7 +105,7 @@ export type Suggestion = { name: string; modality: string; why: string; size_gb:
 // Live research for models beyond the catalog: the orchestrator searches the web, LocalForge verifies every name.
 export type ResearchState = { running: boolean; progress: string; message: string; ok: boolean | null; suggestions: Suggestion[]; rejected: { name: string; reason: string }[]; adopted: { [model: string]: { ok: boolean; message: string } } };
 export type UpgradeState = { plan: UpgradePlan | null; result: { ok: boolean; message: string; n: number } | null; research: ResearchState };
-export type PullState = { ctx: string; status: string; completed: number | null; total: number | null; done: boolean; ok?: boolean; message?: string; blocked?: boolean };
+export type PullState = { name?: string; ctx: string; status: string; completed: number | null; total: number | null; done: boolean; ok?: boolean; message?: string; blocked?: boolean; cancelled?: boolean };
 // The guided model setup in the centre of the window: "unknown" until the project's models
 // are known, "active" while it is on screen, "done" once finished or closed.
 export type WizardState = "unknown" | "active" | "done";
@@ -113,7 +113,7 @@ export type WizardState = "unknown" | "active" | "done";
 export type SetupResult = { ok: boolean; message: string; n: number };
 // This month's paid image spending per provider, and the user's optional monthly limit.
 export type BudgetRow = { provider: string; spent: number; limit: number | null; images: number };
-export type OrchestratorOption = { id: string; label: string; group: string; provider: string; via: string; problem?: string | null };
+export type OrchestratorOption = { id: string; label: string; group: string; provider: string; via: string; problem?: string | null; roles?: string[] };
 export type InstalledModel = { name: string; sizeGb: number; uses: string[]; managed: boolean; blocked: string | null };
 export type GitStatus = { is_repo: boolean; branch?: string; remote?: string; on_github?: boolean; changes?: number; ahead?: number | null; error?: string };
 export type Connector = {
@@ -151,6 +151,10 @@ export type ChatState = {
   setupResult: SetupResult | null;
   // A sign-in in progress: the page to open (if the browser didn't) and whether a code may be asked for.
   signinLink: { provider: string; url: string; codePrompt: boolean } | null;
+  // Installing a provider's command-line tool (Claude Code) from the app: its stage and last output line.
+  cliInstall: { provider: string; state: "installing" | "done" | "failed"; line: string } | null;
+  // "Set it all up for me" with free models: what was chosen, what's downloading, how it ended.
+  autoSetup: { state: "choosing" | "downloading" | "done" | "failed"; message: string; downloads: string[] } | null;
   sessionCheck: { steps: { id: string; label: string; state: string; detail: string; fix: string }[]; ok: boolean; model: string } | null;
   signinNeeded: string;
   connectors: Connector[];
@@ -232,6 +236,8 @@ export const initialState: ChatState = {
   ollamaInstall: null,
   setupResult: null,
   signinLink: null,
+  cliInstall: null,
+  autoSetup: null,
   signinNeeded: "",
   connectors: [],
   installedModels: null,
@@ -633,14 +639,14 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
         orchestrator: { model: String(ev.orchestrator?.model ?? ""), ready: !!ev.orchestrator?.ready, reason: String(ev.orchestrator?.reason ?? "") },
         providers: providers.map((p: any) => ({
           id: String(p.id ?? ""), label: String(p.label ?? p.id ?? ""), keySet: !!p.key_set, keyUrl: p.key_url ? String(p.key_url) : null,
-          cli: p.cli ? { command: String(p.cli.command ?? ""), installed: !!p.cli.installed, installHint: String(p.cli.install_hint ?? ""), loginHint: String(p.cli.login_hint ?? "") } : null,
+          cli: p.cli ? { command: String(p.cli.command ?? ""), installed: !!p.cli.installed, installHint: String(p.cli.install_hint ?? ""), loginHint: String(p.cli.login_hint ?? ""), canInstall: !!p.cli.can_install } : null,
         })),
         ollama: {
           installed: !!oll.installed, running: !!oll.running,
           models: (Array.isArray(oll.models) ? oll.models : []).map((m: any) => ({ name: String(m.name ?? ""), problem: m.problem ? String(m.problem) : null })),
           suggested: (Array.isArray(oll.suggested) ? oll.suggested : []).map((m: any) => ({
             name: String(m.name ?? ""), diskGb: Number(m.disk_gb ?? 0), qualityTier: Number(m.quality_tier ?? 0),
-            modality: String(m.modality ?? ""), problem: m.problem ? String(m.problem) : null,
+            modality: String(m.modality ?? ""), problem: m.problem ? String(m.problem) : null, roles: Array.isArray(m.roles) ? m.roles.map(String) : [],
           })),
           install: oll.install?.supported ? { file: String(oll.install.file ?? ""), sizeMb: Number(oll.install.size_mb ?? 0), where: String(oll.install.where ?? ""), source: String(oll.install.source ?? "") } : null,
         },
@@ -663,13 +669,13 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
       const name = String(ev.model ?? "");
       if (!name) return state;
       const num = (v: any) => (typeof v === "number" ? v : null);
-      return { ...state, pulls: { ...state.pulls, [name]: { ctx: String(ev.ctx ?? ""), status: String(ev.status ?? ""), completed: num(ev.completed), total: num(ev.total), done: false } } };
+      return { ...state, pulls: { ...state.pulls, [name]: { name, ctx: String(ev.ctx ?? ""), status: String(ev.status ?? ""), completed: num(ev.completed), total: num(ev.total), done: false } } };
     }
     case "pull_result": {
       const name = String(ev.model ?? "");
       if (!name) return state;
       const prev = state.pulls[name];
-      return { ...state, pulls: { ...state.pulls, [name]: { ctx: String(ev.ctx ?? ""), status: "", completed: prev?.completed ?? null, total: prev?.total ?? null, done: true, ok: !!ev.ok, message: String(ev.message ?? ""), blocked: !!ev.blocked } } };
+      return { ...state, pulls: { ...state.pulls, [name]: { name, ctx: String(ev.ctx ?? ""), status: "", completed: prev?.completed ?? null, total: prev?.total ?? null, done: true, ok: !!ev.ok, message: String(ev.message ?? ""), blocked: !!ev.blocked, cancelled: !!ev.cancelled } } };
     }
     case "session_check":
       return { ...state, sessionCheck: { steps: Array.isArray(ev.steps) ? ev.steps : [], ok: !!ev.ok, model: String(ev.model ?? "") } };
@@ -690,6 +696,13 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
       } };
     case "connector_result":
       return { ...state, connectorResult: { id: String(ev.id ?? ""), ok: !!ev.ok, message: String(ev.message ?? ""), n: (state.connectorResult?.n ?? 0) + 1 } };
+    case "auto_setup": {
+      const st = ["choosing", "downloading", "done", "failed"].includes(ev.state) ? ev.state : "choosing";
+      const downloads = Array.isArray(ev.downloads) ? ev.downloads.map(String) : state.autoSetup?.downloads ?? [];
+      return { ...state, autoSetup: { state: st, message: String(ev.message ?? ""), downloads } };
+    }
+    case "cli_install":
+      return { ...state, cliInstall: { provider: String(ev.provider ?? ""), state: ev.state === "done" ? "done" : ev.state === "failed" ? "failed" : "installing", line: String(ev.line ?? "") } };
     case "signin_link":
       return { ...state, signinLink: ev.url ? { provider: String(ev.provider ?? ""), url: String(ev.url), codePrompt: !!ev.code_prompt } : null };
     case "signin_needed":
@@ -706,7 +719,7 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
       const options = Array.isArray(ev.options) ? ev.options : [];
       return {
         ...state,
-        orchestratorOptions: options.map((o: any) => ({ id: String(o.id ?? ""), label: String(o.label ?? o.id ?? ""), group: String(o.group ?? "Other"), provider: String(o.provider ?? ""), via: String(o.via ?? ""), problem: o.problem ? String(o.problem) : null })).filter((o: OrchestratorOption) => o.id),
+        orchestratorOptions: options.map((o: any) => ({ id: String(o.id ?? ""), label: String(o.label ?? o.id ?? ""), group: String(o.group ?? "Other"), provider: String(o.provider ?? ""), via: String(o.via ?? ""), problem: o.problem ? String(o.problem) : null, roles: Array.isArray(o.roles) ? o.roles.map(String) : [] })).filter((o: OrchestratorOption) => o.id),
         model: ev.current ? String(ev.current) : state.model,
       };
     }

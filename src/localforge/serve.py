@@ -118,7 +118,7 @@ def _orchestrator_readiness(model: str, cli_provider: str | None) -> tuple[bool,
     from localforge import cli
 
     if not model:
-        return False, "no paid model is chosen yet to plan the work"
+        return False, "no planning model is chosen yet"
     if model.startswith(local_transport.PREFIXES):
         name = local_transport.model_name(model)
         installed = _installed_model_names(OllamaBackend())
@@ -219,6 +219,7 @@ def _setup_status(model: str, cli_provider: str | None) -> dict:
                 "installed": cli_transport.available(provider),
                 "install_hint": spec["install_hint"],
                 "login_hint": spec["login_hint"],
+                "can_install": True,  # one click: cli_install.install(provider)
             } if spec else None,
         })
     return {
@@ -240,6 +241,10 @@ def _setup_status(model: str, cli_provider: str | None) -> dict:
 
 DISK_WARN_MARGIN_GB = 2.0
 LOGIN_TIMEOUT_SECONDS = 300
+
+
+class PullCancelled(Exception):
+    """The person cancelled a model download from the app."""
 
 
 def _setup_checks(model: str, cli_provider: str | None, root: Path) -> list[dict]:
@@ -306,6 +311,26 @@ def _setup_checks(model: str, cli_provider: str | None, root: Path) -> list[dict
 MAX_UNFIT_SUGGESTIONS = 4
 
 
+_ROLE_LABELS = {"coding": "Coding", "docs": "Writing & docs", "general": "General", "judge": "Checking"}
+
+
+def _model_roles(name: str) -> list[str]:
+    """What an open-weight model is good for, in words, for the pickers: "Planning" for a text model big
+    enough to plan reliably ("Planning (small)" below `MIN_RELIABLE_BILLIONS`), then its catalog roles
+    (Coding, Writing & docs, General, Checking). A model the catalog doesn't know gets "Planning" only
+    when its size says so."""
+    modalities = [e.modality for e in load_catalog() if e.name == name and e.runtime == "ollama"]
+    billions = local_transport.parameter_billions(f"ollama/{name}")
+    roles: list[str] = []
+    if not modalities or any(m in ("coding", "docs", "general") for m in modalities):
+        if billions is not None:
+            roles.append("Planning" if billions >= local_transport.MIN_RELIABLE_BILLIONS else "Planning (small)")
+    for m in modalities:
+        if (label := _ROLE_LABELS.get(m)) and label not in roles:
+            roles.append(label)
+    return roles
+
+
 def _suggested_local_models(hardware, sizes: dict[str, float] | None) -> list[dict]:
     """Open-weight models to offer on the setup screen that aren't on disk yet:
     the ones this machine can run, best first, then a few that it can't (greyed
@@ -324,7 +349,7 @@ def _suggested_local_models(hardware, sizes: dict[str, float] | None) -> list[di
             continue
         seen.add(entry.name)
         problem = fit_problem(entry, hardware, installed)
-        row = {"name": entry.name, "disk_gb": entry.disk_gb, "quality_tier": entry.quality_tier, "modality": entry.modality, "problem": problem}
+        row = {"name": entry.name, "disk_gb": entry.disk_gb, "quality_tier": entry.quality_tier, "modality": entry.modality, "problem": problem, "roles": _model_roles(entry.name)}
         (unfit if problem else fit).append(row)
     return fit[:8] + unfit[:MAX_UNFIT_SUGGESTIONS]
 
@@ -380,7 +405,8 @@ def _orchestrator_options() -> list[dict]:
             problem = model_fit.selection_problem(local_transport.model_name(model), hardware, sizes, fetch_sizes=False)
         else:
             group = f"{provider.title()} ({'login' if via == 'login' else 'API key'})"
-        options.append({"id": model, "label": label, "group": group, "provider": provider, "via": via, "auth": auth, "problem": problem})
+        roles = _model_roles(local_transport.model_name(model)) if provider == "local" else []
+        options.append({"id": model, "label": label, "group": group, "provider": provider, "via": via, "auth": auth, "problem": problem, "roles": roles})
     return options
 
 def _advanced_model_snapshot() -> dict:
@@ -731,6 +757,8 @@ class StdioServer:
             self._adopt_project_models()
         self._write_lock = threading.Lock()
         self._ollama_lock = threading.Lock()
+        self._cli_install_lock = threading.Lock()
+        self._auto_setup_lock = threading.Lock()
         self._upload_lock = threading.Lock()  # one commit/push at a time
         self._pending_push: dict | None = None  # the push the user is being asked to confirm
         self._push_seq = 0
@@ -1278,6 +1306,14 @@ class StdioServer:
                 steps = _session_check(self.frontier_model, self.cli_provider)
                 self.emit("session_check", steps=steps, ok=not any(x["state"] == "fail" for x in steps), model=self.frontier_model)
             threading.Thread(target=_session, daemon=True).start()
+        elif message_type == "auto_free_setup":
+            threading.Thread(target=self._auto_free_setup, daemon=True).start()
+        elif message_type == "install_cli":
+            threading.Thread(target=self._install_cli, args=(str(message.get("provider", "")),), daemon=True).start()
+        elif message_type == "cancel_pull":
+            name = self._normalize_model_name(str(message.get("model", "")))
+            if name in StdioServer._pulling:
+                StdioServer._cancelled_pulls.add(name)
         elif message_type == "signin_code":
             self._signin_code(str(message.get("code", "")))
         elif message_type == "relogin":
@@ -1811,6 +1847,76 @@ class StdioServer:
         self._setup_result(True, f"Signed in to {name}. You can send your message again.")
         return True
 
+    def _auto_free_setup(self) -> None:
+        """No paid model: let LocalForge pick everything. The planner and the writers come from the same
+        balanced choice the rest of the app uses (`recommendations()`: the best that runs well on this
+        machine, already-installed models first, one shared model when two won't fit in memory), every
+        task type is left on automatic, and whatever isn't on disk is downloaded one at a time through
+        `_pull_model` (the same fit check, progress under ctx "auto-setup", cancellable). Progress and
+        the outcome go out as `auto_setup` events."""
+        if not self._auto_setup_lock.acquire(blocking=False):
+            return
+        try:
+            def say(state: str, message: str, **extra) -> None:
+                self.emit("auto_setup", state=state, message=message, **extra)
+
+            ollama = OllamaBackend()
+            if not ollama.is_running():
+                say("failed", "Ollama isn't running. Install or start it first (step 1), then try again.")
+                return
+            installed = _installed_model_names(ollama)
+            recs = recommendations(detect_hardware(), installed=installed)
+            writers = {m: recs[m].name for m in delegate_target.MODALITIES if recs.get(m)}
+            planner = writers.get("general") or writers.get("coding") or writers.get("docs")
+            if not planner:
+                say("failed", "No open-weight model fits this computer's memory and disk, so a free setup isn't possible here. A paid model would still work.")
+                return
+            for modality in delegate_target.MODALITIES:
+                delegate_target.clear(modality)  # every task type on automatic
+            needed = list(dict.fromkeys([planner, *writers.values()]))
+            missing = [n for n in needed if n not in installed and f"{n}:latest" not in installed]
+            say("downloading" if missing else "choosing", f"Planner: {planner}. Writers: " + ", ".join(f"{m} {n}" for m, n in writers.items()) + ".",
+                planner=planner, writers=writers, downloads=missing)
+            for name in missing:
+                if not self._pull_model(name, None, ctx="auto-setup"):
+                    say("failed", f"Stopped: {name} wasn't downloaded. Nothing else was changed; you can try again or pick models yourself (Advanced).")
+                    return
+            self._choose_orchestrator(f"ollama/{planner}")
+            self._emit_advanced_model()
+            say("done", f"All set: {planner} plans the work" + (f" and also writes it" if set(writers.values()) == {planner} else f"; {', '.join(sorted(set(writers.values()) - {planner}))} also write") + ". Everything runs on this computer, free.",
+                planner=planner, writers=writers)
+        finally:
+            self._auto_setup_lock.release()
+
+    def _install_cli(self, provider: str) -> None:
+        """One click: install the provider's own tool (Claude Code, Codex or the Gemini CLI; see
+        `cli_install`), then go straight on to signing in and use the login once it answers
+        (`_use_login`). The app asks the person to confirm before sending this."""
+        from localforge import cli_install
+
+        if provider not in cli_install.TOOLS:
+            return self._setup_result(False, f"Nothing to install for {provider!r}.")
+        if not self._cli_install_lock.acquire(blocking=False):
+            return
+        name = cli_install.TOOLS[provider]["name"]
+        try:
+            self.emit("cli_install", provider=provider, state="installing", line="Starting…")
+            cli_install.install(provider, lambda line: self.emit("cli_install", provider=provider, state="installing", line=line[:200]))
+        except cli_install.InstallError as exc:
+            self.emit("cli_install", provider=provider, state="failed", line=str(exc))
+            self._setup_result(False, str(exc))
+            return
+        except Exception as exc:  # noqa: BLE001 - say it, never take the session down
+            text = f"Installing {name} stopped: {str(exc)[:200]}"
+            self.emit("cli_install", provider=provider, state="failed", line=text)
+            self._setup_result(False, text)
+            return
+        finally:
+            self._cli_install_lock.release()
+        self.emit("cli_install", provider=provider, state="done", line=f"{name[0].upper() + name[1:]} is installed.")
+        self._emit_setup_status()
+        self._use_login(provider)  # signed in already: saved; signed out: the sign-in opens (where the tool has one)
+
     def _end_login(self) -> None:
         self._login_proc = None
         self.emit("signin_link", provider="", url="", code_prompt=False)
@@ -1877,6 +1983,7 @@ class StdioServer:
     # --- downloading open-weight models from the setup screen ---------------------
 
     _pulling: set[str] = set()
+    _cancelled_pulls: set[str] = set()  # downloads the person asked to stop; checked on each progress event
 
     @staticmethod
     def _normalize_model_name(raw: str) -> str:
@@ -1922,10 +2029,13 @@ class StdioServer:
             return result(False, f"Not downloaded: {name} isn't recommended for this machine: {problem}.", blocked=True)
 
         StdioServer._pulling.add(name)
+        StdioServer._cancelled_pulls.discard(name)
         failure: list[str] = []
         last = [0.0]
 
         def on_progress(event: dict) -> None:
+            if name in StdioServer._cancelled_pulls:
+                raise PullCancelled(name)  # closes the stream, which stops Ollama's download
             if event.get("error"):
                 failure.append(str(event["error"]))
                 return
@@ -1938,8 +2048,13 @@ class StdioServer:
         try:
             self.emit("pull_progress", model=name, status="starting", completed=None, total=None, ctx=ctx)
             ollama.ensure_available(name, on_progress=on_progress)
+        except PullCancelled:
+            StdioServer._pulling.discard(name)
+            StdioServer._cancelled_pulls.discard(name)
+            return result(False, f"Cancelled downloading {name}. Nothing was installed.", cancelled=True)
         except Exception as exc:  # noqa: BLE001
             StdioServer._pulling.discard(name)
+            StdioServer._cancelled_pulls.discard(name)
             return result(False, f"Couldn't download {name}: {exc}")
         StdioServer._pulling.discard(name)
         if failure:

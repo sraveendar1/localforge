@@ -43,4 +43,4 @@ def test_run_with_nothing_chosen_says_so(monkeypatch):
 
 def test_the_app_needs_setup_with_nothing_chosen(monkeypatch):
     ready, why = serve._orchestrator_readiness("", None)
-    assert not ready and "no paid model" in why
+    assert not ready and "no planning model" in why

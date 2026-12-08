@@ -19,20 +19,34 @@ export function Link({ url, children }: { url: string; children: React.ReactNode
   );
 }
 
+// The one-click install of each provider's own tool: what it's called and what installing it does.
+const TOOL: Record<string, { name: string; how: string }> = {
+  claude: { name: "Claude Code", how: "Runs Anthropic's own installer (claude.ai/install.sh). It puts the claude command in your home folder: no admin password, Node or Homebrew needed. Then the Claude sign-in opens in your browser." },
+  codex: { name: "Codex", how: "Downloads Codex from OpenAI's release on GitHub (checked against GitHub's published checksum) into your home folder: no admin password or Node needed. Then the ChatGPT sign-in opens in your browser." },
+  gemini: { name: "the Gemini CLI", how: "Installs Google's Gemini CLI with npm into your home folder (it needs Node.js 20 or newer; you'll be told if it's missing). Afterwards, run gemini once in Terminal to sign in with Google." },
+};
+
 export function ProviderCard({
   provider,
   busy,
   disabled,
   onKey,
   onLogin,
+  onInstall,
+  install,
 }: {
   provider: SetupProvider;
   busy: string | null;
   disabled: boolean;
   onKey: (key: string) => void;
   onLogin: () => void;
+  onInstall?: () => void;  // installs the provider's command (Claude Code) with its maker's own installer
+  install?: { provider: string; state: "installing" | "done" | "failed"; line: string } | null;
 }) {
   const [key, setKey] = useState("");
+  const [confirmInstall, setConfirmInstall] = useState(false);
+  const installing = install?.provider === provider.id && install.state === "installing";
+  const tool = provider.cli ? TOOL[provider.cli.command] ?? { name: provider.cli.command, how: "Installs it into your home folder." } : null;
   const savingKey = busy === `key:${provider.id}`;
   const checkingLogin = busy === `login:${provider.id}`;
   return (
@@ -55,8 +69,33 @@ export function ProviderCard({
             </button>
           ) : (
             <span className="text-mx-muted">
-              Have a subscription? The <span className="font-mono">{provider.cli.command}</span> app isn't installed on this computer.{" "}
-              <Link url={provider.cli.installHint}>How to get it</Link>
+              {({ claude: "To use your Claude subscription, LocalForge needs Claude Code (the claude command in Terminal). The Claude desktop app alone isn't enough.",
+                 codex: "To use your ChatGPT subscription, LocalForge needs the Codex CLI (the codex command in Terminal).",
+                 gemini: "To use your Google login, LocalForge needs the Gemini CLI (the gemini command in Terminal).",
+               } as Record<string, string>)[provider.cli.command] ?? `To use your subscription, LocalForge needs the ${provider.cli.command} command, which isn't installed.`}{" "}
+              {provider.cli.canInstall && onInstall ? "" : <><Link url={provider.cli.installHint}>How to install it</Link>. Then sign in from here. </>}Or paste an API key below instead.
+              {provider.cli.canInstall && onInstall && (
+                installing ? (
+                  <span className="mt-1.5 block text-mx-bright" data-testid="cli-installing" aria-live="polite">Installing {tool!.name}… <span className="text-mx-muted">{install!.line}</span></span>
+                ) : !confirmInstall ? (
+                  <span className="mt-1.5 block">
+                    <button type="button" data-testid="cli-install" disabled={disabled} onClick={() => setConfirmInstall(true)}
+                      className="rounded-sm border border-mx-mid bg-mx-dim/20 px-3 py-1 font-semibold text-mx-green hover:border-mx-bright hover:text-mx-bright disabled:opacity-50">
+                      {install?.provider === provider.id && install.state === "failed" ? `Try installing ${tool!.name} again` : `Install ${tool!.name}`}
+                    </button>
+                    {install?.provider === provider.id && install.state === "failed" && <span className="mt-1 block text-mx-red" data-testid="cli-install-failed">{install.line}</span>}
+                  </span>
+                ) : (
+                  <span className="mt-1.5 block rounded-sm border border-mx-mid p-2" data-testid="cli-install-confirm">
+                    <span className="block text-mx-bright">Install {tool!.name} on this computer?</span>
+                    <span className="mt-0.5 block">{tool!.how}</span>
+                    <span className="mt-1.5 flex gap-2">
+                      <button type="button" data-testid="cli-install-yes" onClick={() => { setConfirmInstall(false); onInstall(); }} className="rounded-sm border border-mx-green px-2 py-0.5 font-semibold text-mx-green hover:text-mx-bright">{provider.cli.command === "gemini" ? "Install" : "Install and sign in"}</button>
+                      <button type="button" onClick={() => setConfirmInstall(false)} className="rounded-sm border border-mx-dim px-2 py-0.5 text-mx-muted hover:text-mx-bright">Cancel</button>
+                    </span>
+                  </span>
+                )
+              )}
             </span>
           )}
           {provider.cli.installed && (
@@ -124,6 +163,7 @@ export function SetupScreen({
   skipLabel = "Skip for now",
   mode = "setup",
   ollamaInstall,
+  cliInstall,
 }: {
   status: SetupStatus;
   result: SetupResult | null;
@@ -132,6 +172,7 @@ export function SetupScreen({
   onSkip: () => void;
   skipLabel?: string;
   ollamaInstall?: OllamaInstall | null;
+  cliInstall?: { provider: string; state: "installing" | "done" | "failed"; line: string } | null;
   // "setup": nothing works yet (first run). "manage": opened from Models to add or
   // replace a key or login while the current orchestrator keeps working.
   mode?: "setup" | "manage";
@@ -175,6 +216,8 @@ export function SetupScreen({
             disabled={anyBusy}
             onKey={key => { setBusy(`key:${p.id}`); send({ type: "save_api_key", provider: p.id, key }); }}
             onLogin={() => { setBusy(`login:${p.id}`); send({ type: "setup_use_login", provider: p.id }); }}
+            onInstall={() => send({ type: "install_cli", provider: p.id })}
+            install={cliInstall}
           />
         ))}
       </div>

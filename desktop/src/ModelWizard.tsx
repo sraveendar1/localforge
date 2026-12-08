@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { createContext, Fragment, useContext, useEffect, useRef, useState } from "react";
 import { BudgetLine } from "./BudgetLine";
 import { ProviderCard } from "./SetupScreen";
 import { DecisionRow } from "./ModelsPanel";
@@ -45,13 +45,29 @@ function gb(n: number | null | undefined): string {
   return typeof n === "number" ? `${n >= 10 ? n.toFixed(0) : n.toFixed(1)} GB` : "";
 }
 
+// Lets any download's progress line offer Cancel without passing `send` through every component.
+const CancelPull = createContext<((name: string) => void) | null>(null);
+
+// What an open-weight model is good for (Planning, Coding, Writing & docs, General), as small tags.
+function RoleTags({ roles }: { roles?: string[] }) {
+  if (!roles || roles.length === 0) return null;
+  return (
+    <span className="ml-1.5 inline-flex flex-wrap gap-1 align-middle" data-testid="role-tags">
+      {roles.map(r => (
+        <span key={r} className={"rounded-sm border px-1 text-[10px] leading-4 " + (r.startsWith("Planning") ? "border-mx-mid text-mx-green" : "border-mx-dim text-mx-muted")}>{r}</span>
+      ))}
+    </span>
+  );
+}
+
 // One download's progress or its outcome. A refusal (the model isn't recommended for
 // this machine) reads as a refusal, in red, and nothing was downloaded.
 function PullStatus({ pull }: { pull: PullState | undefined }) {
+  const cancel = useContext(CancelPull);
   if (!pull) return null;
   if (pull.done) {
     return (
-      <p role={pull.ok ? "status" : "alert"} className={"mt-1 text-xs " + (pull.ok ? "text-mx-green" : "text-mx-red")} data-testid="pull-result">
+      <p role={pull.ok ? "status" : "alert"} className={"mt-1 text-xs " + (pull.ok ? "text-mx-green" : pull.cancelled ? "text-mx-muted" : "text-mx-red")} data-testid="pull-result">
         {pull.message}
       </p>
     );
@@ -66,6 +82,9 @@ function PullStatus({ pull }: { pull: PullState | undefined }) {
         {pull.status === "starting" || !pull.status ? "Starting the download…" : pull.status}
         {pct !== null && ` · ${pct}%`}
         {pull.total ? ` · ${gb((pull.completed ?? 0) / 1e9)} of ${gb(pull.total / 1e9)}` : ""}
+        {cancel && pull.name && (
+          <button type="button" data-testid="pull-cancel" onClick={() => cancel(pull.name!)} className="ml-2 text-mx-amber underline hover:text-mx-bright">Cancel download</button>
+        )}
       </div>
     </div>
   );
@@ -331,9 +350,9 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
         No paid account?{" "}
         <button type="button" onClick={() => { setPicked("local"); setTried(null); go(S.connect); }} aria-pressed={pickedId === "local"}
           className={"underline hover:text-mx-bright " + (pickedId === "local" ? "text-mx-bright" : "text-mx-green")}>
-          {pickedId === "local" ? "● " : ""}Plan with a free open-weight model on this computer
+          {pickedId === "local" ? "● " : ""}Use free open-weight models on this computer
         </button>{" "}
-        (slower, and small models plan less reliably).
+        (LocalForge can pick and set them all up for you; slower, and small models plan less reliably).
       </div>
     </div>
   );
@@ -353,6 +372,8 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
             disabled={disabled}
             onKey={key => { setBusy(`key:${pickedProvider.id}`); send({ type: "save_api_key", provider: pickedProvider.id, key }); }}
             onLogin={() => { setBusy(`login:${pickedProvider.id}`); send({ type: "setup_use_login", provider: pickedProvider.id }); }}
+            onInstall={() => send({ type: "install_cli", provider: pickedProvider.id })}
+            install={chat.cliInstall}
           />
           {pickedUsable && <p className="text-xs text-mx-green" data-testid="connect-ok">✓ {pickedLabel} is connected. Next, pick its model.</p>}
         </>
@@ -360,7 +381,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
         <div className="rounded-sm border border-mx-dim bg-mx-panel2 p-3" data-testid="wizard-local">
           <div className="font-semibold text-mx-bright">Open-weight models run through Ollama</div>
           {ollama.running && !(chat.ollamaInstall && !["done", "failed"].includes(chat.ollamaInstall.state))
-            ? <p className="mt-1 text-xs text-mx-green" data-testid="connect-ok">✓ Ollama is running. Next, pick the model.</p>
+            ? <FreeSetupChoice chat={chat} send={send} onAdvanced={() => go(S.model)} onDone={() => go(S.approvals)} />
             : <div className="mt-1"><OllamaSetup ollama={ollama} progress={chat.ollamaInstall} send={send} /></div>}
         </div>
       )}
@@ -414,7 +435,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
                       className={"flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-xs hover:bg-mx-dim/40 " + (o.id === chat.model && planning ? "text-mx-green" : "text-mx-mid")}
                     >
                       <span aria-hidden>{o.id === chat.model && planning ? "●" : "○"}</span>
-                      <span className="min-w-0 flex-1 truncate">{o.id.replace(/^ollama(_chat)?\//, "")}</span>
+                      <span className="min-w-0 flex-1 truncate">{o.id.replace(/^ollama(_chat)?\//, "")}<RoleTags roles={o.roles} /></span>
                     </button>
                     {tried === o.id && o.problem && <p role="alert" className="px-2 pb-1 text-[11px] text-mx-red">Can't use it here: {o.problem}.</p>}
                   </div>
@@ -431,7 +452,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
                       <li key={m.name} data-testid={`suggested-${m.name}`}>
                         <div className="flex items-center gap-2">
                           <span className="min-w-0 flex-1 truncate text-mx-mid">
-                            {m.name} <span className="text-mx-muted">· {gb(m.diskGb)}</span>
+                            {m.name} <span className="text-mx-muted">· {gb(m.diskGb)}</span><RoleTags roles={m.roles} />
                           </span>
                           <button
                             type="button"
@@ -661,6 +682,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
   };
 
   return (
+    <CancelPull.Provider value={name => send({ type: "cancel_pull", model: name })}>
     <div className="mx-auto flex h-full max-w-2xl flex-col gap-4 overflow-y-auto px-6 pb-0 pt-0" data-testid="model-wizard">
       <div className="sticky top-0 z-10 bg-mx-bg pb-2 pt-6">
         <div className="flex items-start justify-between gap-3">
@@ -681,7 +703,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
 
       <div className="-mb-2">
         <div className="text-[11px] text-mx-muted" data-testid="wizard-count">Step {step + 1} of {STEPS.length} · {STEPS[step].title}</div>
-        <h2 className="text-base text-mx-bright" data-testid="wizard-headline">{STEPS[step].headline}</h2>
+        <h2 className="text-base text-mx-bright" data-testid="wizard-headline">{step === S.connect && pickedId === "local" ? "Set up the free models" : STEPS[step].headline}</h2>
       </div>
       {(step === S.writersMode || step === S.writers) && !setup.ollama.running && (
         <div className="rounded-sm border border-mx-amber/60 bg-mx-panel2 p-2" data-testid="writers-ollama">
@@ -714,6 +736,54 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
             </Primary>
           )}
         </div>
+      </div>
+    </div>
+    </CancelPull.Provider>
+  );
+}
+
+// No paid model: let LocalForge pick and download everything, or choose each model yourself.
+function FreeSetupChoice({ chat, send, onAdvanced, onDone }: { chat: ChatState; send: (obj: object) => void; onAdvanced: () => void; onDone: () => void }) {
+  const run = chat.autoSetup;
+  const [started, setStarted] = useState(false);
+  const working = started && run && (run.state === "choosing" || run.state === "downloading");
+  useEffect(() => { if (started && run?.state === "done") onDone(); }, [run?.state]);  // eslint-disable-line react-hooks/exhaustive-deps
+  if (started && run) {
+    return (
+      <div className="mt-2 text-xs" data-testid="free-setup-progress" aria-live="polite">
+        <div className={run.state === "failed" ? "text-mx-red" : run.state === "done" ? "text-mx-green" : "text-mx-bright"}>
+          {working ? "Setting up the free models… " : ""}{run.message}
+        </div>
+        {run.downloads.map(name => (
+          <div key={name} className="mt-1.5">
+            <div className="text-mx-mid">{name}</div>
+            <PullStatus pull={pullOf(chat.pulls, name, "auto-setup")} />
+          </div>
+        ))}
+        {run.state === "failed" && (
+          <div className="mt-2 flex gap-2">
+            <button type="button" onClick={() => send({ type: "auto_free_setup" })} className="rounded-sm border border-mx-green px-2 py-0.5 text-mx-green hover:text-mx-bright">Try again</button>
+            <button type="button" onClick={onAdvanced} className="rounded-sm border border-mx-dim px-2 py-0.5 text-mx-mid hover:text-mx-bright">Pick them myself</button>
+          </div>
+        )}
+      </div>
+    );
+  }
+  return (
+    <div className="mt-2 space-y-2" data-testid="free-setup-choice">
+      <p className="text-xs text-mx-green">✓ Ollama is running.</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <button type="button" data-testid="free-auto" disabled={!chat.connected}
+          onClick={() => { setStarted(true); send({ type: "auto_free_setup" }); }}
+          className="rounded-sm border border-mx-bright bg-mx-dim/30 p-3 text-left hover:border-mx-green">
+          <span className="block font-semibold text-mx-bright">Set it all up for me</span>
+          <span className="mt-0.5 block text-[11px] text-mx-muted">LocalForge picks the best free planner and writers that run well on this computer, downloads them, and sets everything up. Recommended.</span>
+        </button>
+        <button type="button" data-testid="free-advanced" onClick={onAdvanced}
+          className="rounded-sm border border-mx-dim p-3 text-left hover:border-mx-mid">
+          <span className="block font-semibold text-mx-green">Advanced: I'll pick</span>
+          <span className="mt-0.5 block text-[11px] text-mx-muted">Choose the planning model, then each writer, yourself.</span>
+        </button>
       </div>
     </div>
   );

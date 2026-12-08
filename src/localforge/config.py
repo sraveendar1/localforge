@@ -185,6 +185,7 @@ FRONTIER_CLI_AUTH: dict[str, dict] = {
         "usage_key": "usage",
         "install_hint": "https://developers.openai.com/codex/cli",
         "login_hint": "run `codex login` and sign in with your ChatGPT account",
+        "login_args": ["login"],  # opens the browser to sign in with ChatGPT (`codex login`)
         "verified": False,
     },
     "gemini": {

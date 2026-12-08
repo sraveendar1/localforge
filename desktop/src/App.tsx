@@ -452,7 +452,7 @@ function App() {
             ) : wizardActive ? (
               <ModelWizard key={wizardStart.key} chat={chat} send={send} mode={wizardEdit ? "edit" : "new"} startStep={wizardStart.step} startRow={wizardStart.row} onClose={closeWizard} onFinish={finishWizard} />
             ) : inlineSetup && chat.setup ? (
-              <SetupScreen status={chat.setup} result={chat.setupResult} connected={chat.connected} send={send} onSkip={() => setSetupSkipped(true)} ollamaInstall={chat.ollamaInstall} />
+              <SetupScreen status={chat.setup} result={chat.setupResult} connected={chat.connected} send={send} onSkip={() => setSetupSkipped(true)} ollamaInstall={chat.ollamaInstall} cliInstall={chat.cliInstall} />
             ) : chat.messages.length === 0 ? (
               <GettingStarted
                 folderName={(folder ?? "").split("/").filter(Boolean).pop() ?? "this folder"}
@@ -610,7 +610,7 @@ function App() {
       {overlaySetup && chat.setup && (
         <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/80 p-6" role="dialog" aria-modal="true" aria-label="Accounts and keys" data-testid="setup-overlay">
           <div className="w-full max-w-xl rounded-sm border border-mx-mid bg-mx-bg">
-            <SetupScreen status={chat.setup} result={chat.setupResult} connected={chat.connected} send={send} onSkip={() => setManageOpen(false)} skipLabel="Close" mode="manage" ollamaInstall={chat.ollamaInstall} />
+            <SetupScreen status={chat.setup} result={chat.setupResult} connected={chat.connected} send={send} onSkip={() => setManageOpen(false)} skipLabel="Close" mode="manage" ollamaInstall={chat.ollamaInstall} cliInstall={chat.cliInstall} />
           </div>
         </div>
       )}
