@@ -187,7 +187,7 @@ export function UpgradeCard({
         <div className="text-[11px] text-mx-muted">Checks whether a better open-weight model fits this machine.</div>
       )}
       {plan && !plan.ok && <div className="text-[11px] text-mx-amber" data-testid="upgrade-problem">{plan.message}</div>}
-      {plan?.ok && plan.empty && !plan.blocked && <div className="text-[11px] text-mx-green">Your local models are already the best fit for this machine.</div>}
+      {plan?.ok && plan.empty && !plan.blocked && <div className="text-[11px] text-mx-green">Nothing better in LocalForge's own list of models. Newer models are found by looking online (below).</div>}
       {plan?.ok && plan.blocked && <div className="text-[11px] text-mx-amber">A better model fits, but the upgrade {plan.blocked}.</div>}
       {plan?.ok && !plan.empty && (
         <ul className="mt-1 space-y-0.5 text-[11px] text-mx-mid" data-testid="upgrade-plan">
@@ -251,7 +251,7 @@ export function UpgradeCard({
 // One verified suggestion: what it is, why, how big, what it would replace, and a tick to remove that one
 // afterwards (on by default for a model LocalForge installed; off, and labelled, for one the user installed).
 function ResearchRow({ s, outcome, pull, onAdopt }: { s: Suggestion; outcome?: { ok: boolean; message: string }; pull?: PullState; onAdopt: (s: Suggestion, deleteOld: boolean) => void }) {
-  const [deleteOld, setDeleteOld] = useState(s.replaces_managed);
+  const [deleteOld, setDeleteOld] = useState(true);  // replacing means the old one goes (untick to keep it)
   const downloading = !!pull && !pull.done && pull.ctx === "research";
   return (
     <div className="mt-1.5 rounded-sm border border-mx-dim px-1.5 py-1" data-testid="research-row">
@@ -271,7 +271,7 @@ function ResearchRow({ s, outcome, pull, onAdopt }: { s: Suggestion; outcome?: {
           data-testid="research-adopt"
           className="mt-1 w-full rounded-sm border border-mx-mid px-2 py-0.5 text-center text-mx-green hover:border-mx-bright hover:text-mx-bright disabled:opacity-50"
         >
-          {downloading ? `Downloading ${pull?.total && pull.completed != null ? Math.round((pull.completed / pull.total) * 100) + "%" : "…"}` : `Use for ${s.modality}`}
+          {downloading ? `Downloading ${pull?.total && pull.completed != null ? Math.round((pull.completed / pull.total) * 100) + "%" : "…"}` : s.replaces ? `Replace ${s.replaces} with ${s.name}` : `Use ${s.name} for ${s.modality}`}
         </button>
       )}
       {!outcome && pull?.done && !pull.ok && <div className="mt-0.5 text-[11px] text-mx-red">{pull.message}</div>}

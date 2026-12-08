@@ -140,3 +140,26 @@ def test_a_failed_download_adopts_nothing_and_removes_nothing(tmp_path, fake, mo
     server, out = _server(tmp_path, "{}")
     server._adopt_researched("qwen3-coder:30b", "coding", "qwen2.5-coder:7b", True)
     assert fake["deleted"] == [] and not _events(out, "research_adopted")[-1]["ok"]
+
+
+def test_a_replaced_model_in_use_by_a_running_task_is_removed_when_it_finishes(tmp_path, fake, monkeypatch):
+    import threading
+    import time
+
+    server, out = _server(tmp_path, "{}")
+    release = threading.Event()
+    server._worker = threading.Thread(target=release.wait, daemon=True)  # a task is running
+    server._worker.start()
+    monkeypatch.setattr(time, "sleep", lambda s: release.wait(0.05))
+    server._adopt_researched("qwen3-coder:30b", "coding", "qwen2.5-coder:7b", True)
+    assert "as soon as the current task finishes" in _events(out, "research_adopted")[-1]["message"]
+    assert fake["deleted"] == []  # not while the task may be using it
+    release.set()
+    server._worker.join(2)
+    pause = threading.Event()  # never set: each wait is a real 20ms pause
+    for _ in range(200):
+        if fake["deleted"]:
+            break
+        pause.wait(0.02)
+    assert fake["deleted"] == ["qwen2.5-coder:7b"]
+    assert any("Removed qwen2.5-coder:7b" in e["text"] for e in _events(out, "system_text"))

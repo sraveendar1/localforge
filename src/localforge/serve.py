@@ -241,6 +241,7 @@ def _setup_status(model: str, cli_provider: str | None) -> dict:
 
 DISK_WARN_MARGIN_GB = 2.0
 LOGIN_TIMEOUT_SECONDS = 300
+DEFERRED_REMOVAL_SECONDS = 4 * 60 * 60  # a replaced model waits this long for a running task to finish
 
 
 class PullCancelled(Exception):
@@ -2347,7 +2348,22 @@ class StdioServer:
         if old in upgrades.local_orchestrator():
             return f"{old} is your local orchestrator, so it stays."
         if self.busy:
-            return f"{old} stays for now because a task is running; remove it later under /installed."
+            # A running task may be using it: remove it the moment the task is over, by itself.
+            def later() -> None:
+                import time as _time
+
+                deadline = _time.monotonic() + DEFERRED_REMOVAL_SECONDS
+                while self.busy and _time.monotonic() < deadline:
+                    _time.sleep(3)
+                if self.busy:
+                    return self.emit("system_text", text=f"{old} is still installed (a task kept running). Remove it under File → LLM Upgrades when it's done.")
+                text = self._remove_replaced(old, modality, True, new)
+                if text:
+                    self.emit("system_text", text=text)
+                self._emit_installed_models()
+
+            threading.Thread(target=later, daemon=True).start()
+            return f"{old} will be removed as soon as the current task finishes."
         ollama = OllamaBackend()
         try:
             on_disk = {m["name"]: int(m.get("size") or 0) for m in ollama.list_installed()}
