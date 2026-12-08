@@ -346,14 +346,15 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
         computer and checks the result. Pick the one you have an account or subscription with.
       </p>
       <ProviderTiles tiles={tiles} picked={pickedId ?? ""} onPick={id => { setPicked(id); setTried(null); go(S.connect); }} />
-      <div className="text-xs text-mx-muted" data-testid="pick-local">
-        No paid account?{" "}
-        <button type="button" onClick={() => { setPicked("local"); setTried(null); go(S.connect); }} aria-pressed={pickedId === "local"}
-          className={"underline hover:text-mx-bright " + (pickedId === "local" ? "text-mx-bright" : "text-mx-green")}>
-          {pickedId === "local" ? "● " : ""}Use free open-weight models on this computer
-        </button>{" "}
-        (LocalForge can pick and set them all up for you; slower, and small models plan less reliably).
-      </div>
+      <button type="button" data-testid="pick-local" aria-pressed={pickedId === "local"}
+        onClick={() => { setPicked("local"); setTried(null); go(S.connect); }}
+        className={"flex w-full items-center justify-between gap-3 rounded-sm border p-3 text-left " + (pickedId === "local" ? "border-mx-bright bg-mx-dim/30" : "border-mx-dim bg-mx-panel2 hover:border-mx-mid")}>
+        <span>
+          <span className="block text-sm font-semibold text-mx-green">I don't have a paid model</span>
+          <span className="mt-0.5 block text-[11px] text-mx-muted">Use free open-weight models on this computer instead. LocalForge can pick and set them all up for you (slower, and small models plan less reliably).</span>
+        </span>
+        <span aria-hidden className="shrink-0 text-mx-green">→</span>
+      </button>
     </div>
   );
 
