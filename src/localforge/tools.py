@@ -732,7 +732,7 @@ class Dispatcher:
         # second big model just to second-guess the first (and evicting the
         # writer or the planner to make room) made every step much slower.
         # A dedicated or pinned Decision model is still always used.
-        resident = resident_models()
+        resident = ollama_install.installed_models()
         if resident is not None:
             stand_ins = [m for m in stand_ins if m.name in resident]
         return max(stand_ins, key=lambda m: m.quality_tier) if stand_ins else None
