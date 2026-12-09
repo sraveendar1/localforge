@@ -354,7 +354,10 @@ class Workspace:
         if not command:
             raise WorkspaceError("a command is required")
         kind, title = ("push", self._push_title(command)) if PUSH_COMMAND.search(command) else ("command", "Run command")
-        if not self.approver(kind, title, command):
+        from localforge import approvals
+
+        quiet, _why = approvals.runs_without_asking(command) if kind == "command" else (False, "")
+        if not quiet and not self.approver(kind, title, command):
             return f"The user declined to run: {command}"
         timeout = max(1, min(int(timeout or COMMAND_TIMEOUT), 1800))
         # subprocess.run(shell=True, timeout=...) only kills the shell itself

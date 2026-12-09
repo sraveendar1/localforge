@@ -9,6 +9,7 @@ from __future__ import annotations
 import dataclasses, json, os, re, shutil, sys, threading, uuid
 from pathlib import Path
 from typing import Callable, IO, List, Optional
+from localforge import approvals
 from localforge import __version__, brief, ollama_install, cli_transport, locks, config, delegate_target, local_transport, memory, model_advice, model_fit, project_models, provider_check, spend, task_summary, trust
 from localforge.orchestrator import Conversation, OrchestrationError, RunResult, RunStats
 from localforge import stepwise
@@ -760,6 +761,47 @@ def is_continuation(text: str) -> bool:
 _STOP = re.compile(r"^(please\s+)?(stop|cancel|abort|halt|never ?mind)\b[\w\s,.!']{0,30}$", re.I)
 _LATER = re.compile(r"^(later|after( that| this)?|next|queue( it)?|then)\b[:,]?\s*", re.I)
 MAX_STEER_WORDS = 40  # longer than this reads as a separate task, not a nudge
+# A reply that starts like an approval but goes on ("yeah that works, but rename it"), and a mid-task
+# message with words that might mean stop or later: the rules can't tell, so the Decision model is asked.
+_APPROVAL_START = re.compile(r"^(please\s+)?(ok(ay)?|yes|yep|yeah|yup|sure|sounds good|looks good|lgtm|great|perfect|"
+                             r"nice|go( ahead)?|do it|approved?|fine|alright|all right)\b", re.I)
+_SOFT_STEER = re.compile(r"\b(stop|cancel|abort|halt|pause|hold (on|off)|instead|scrap|forget (it|that)|new task|"
+                         r"separately|afterwards|after (this|that)|when you'?re done|once (this|that|it)('s| is) done)\b", re.I)
+
+
+def plan_reply(text: str):
+    """How a reply to a proposed plan reads: "approve" (build it as proposed) or "feedback"."""
+    from localforge import decide
+
+    def rules():
+        if _APPROVAL.match(text or ""):
+            return "approve"
+        if not _APPROVAL_START.match(text or "") or len((text or "").split()) > 30:
+            return "feedback"
+        return None  # starts like a yes but says more: ask the Decision model
+
+    return decide.decide(
+        "The user was shown a plan and replied. Should the plan be built exactly as proposed, right now?",
+        {"approve": "yes: the reply agrees to the plan as it is (thanks, encouragement or permission included)",
+         "feedback": "no: the reply asks for any change, adds a requirement, asks a question, or is unclear"},
+        default="feedback", rules=rules, context=f"The user's reply: {text}",
+    )
+
+
+def midrun_decision(text: str, has_image: bool = False):
+    """classify_midrun, with the Decision model for a message the rules read as a note but which has a
+    word that might mean "stop" or "do this afterwards"."""
+    from localforge import decide
+
+    kind = classify_midrun(text, has_image)
+    return decide.decide(
+        "A task is running and the user sent this message. What should happen with it?",
+        {"note": "pass it to the running task now (a correction, a nudge, extra detail or a question about it)",
+         "stop": "stop the running task",
+         "queue": "it is a separate request to start after the running task finishes"},
+        default="note", rules=lambda: None if (kind == "note" and _SOFT_STEER.search(text or "")) else kind,
+        context=f"The user's message: {text}",
+    )
 STEPWISE_ENV_VAR = "LOCALFORGE_STEPWISE"  # "on" for every planner, "off" for none; default: open-weight planners
 STEPWISE_TEXT = "The user approved the plan. Build it step by step."
 
@@ -903,6 +945,9 @@ class StdioServer:
     def approve(self, kind, title, detail) -> bool:
         if self._cancel.is_set():
             return False
+        if approvals.god_mode():  # "dangerously skip permissions": everything, for this session only
+            self.emit("approval_auto", kind=kind, title=title, detail=detail, god=True)
+            return True
         # deletes and pushes are always asked about, whatever auto-approve or "always allow" says
         if kind not in ("delete", "push") and (self.auto_approve or kind in self.always_allow):
             self.emit("approval_auto", kind=kind, title=title, detail=detail)
@@ -1413,6 +1458,20 @@ class StdioServer:
         task before its next step (it used to just sit in the queue); "stop" stops;
         a separate-looking task waits its turn."""
         kind = classify_midrun(text, has_image=image is not None)
+        if kind == "note" and _SOFT_STEER.search(text):
+            # Might mean stop or later: let the Decision model read it, off the reader thread.
+            def decided() -> None:
+                verdict = midrun_decision(text, has_image=image is not None)
+                if verdict.source == "model" and verdict.choice != "note":
+                    self.emit("system_text", text=f"Read that as {'stop' if verdict.choice == 'stop' else 'a new task for afterwards'} "
+                                                  f"(Decision model {verdict.model}).")
+                self._act_on_midrun(verdict.choice, text, image)
+
+            threading.Thread(target=decided, daemon=True).start()
+            return
+        self._act_on_midrun(kind, text, image)
+
+    def _act_on_midrun(self, kind: str, text: str, image: dict | None) -> None:
         if kind == "stop":
             self.handle_stop_command(say=True)
         elif kind == "queue":
@@ -1527,7 +1586,11 @@ class StdioServer:
                 self._maybe_record_goal(text)
                 if self._plan_pending:
                     # The reply to a proposed plan: "go ahead" approves it; anything else is a change to it.
-                    if _APPROVAL.match(text):
+                    reading = plan_reply(text)
+                    if reading.source == "model":
+                        self.emit("system_text", text=f"Read your reply as {'approval' if reading.choice == 'approve' else 'a change to the plan'} "
+                                                      f"(Decision model {reading.model}: {reading.reason or 'no reason given'}).")
+                    if reading.choice == "approve":
                         self._approve_plan()
                         return True
                     self._plan_pending = False

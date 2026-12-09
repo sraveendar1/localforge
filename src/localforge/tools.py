@@ -275,6 +275,31 @@ def _shrunk_window(name: str) -> int | None:
 # stop it from writing code itself -- in edit_file, or pasted into a
 # delegation's instructions (which also makes the local model a copy-typist).
 MAX_EDIT_LINES = 12
+# Code is written only by the coding models: the planner plans, breaks the work down, checks and reviews.
+# edit_file on a source file and a shell command that writes into one are refused for the planner
+# (LOCALFORGE_PLANNER_EDITS=on allows small edits again). Text files (config, .gitignore, notes) can
+# still get a small edit_file fix-up.
+PLANNER_EDITS_ENV = "LOCALFORGE_PLANNER_EDITS"
+CODE_EXTENSIONS = (
+    "py|pyi|js|mjs|cjs|jsx|ts|tsx|go|rs|java|kt|kts|swift|c|h|cc|cpp|cxx|hpp|cs|rb|php|scala|sh|bash|zsh|ps1|sql|"
+    "html|htm|css|scss|sass|less|vue|svelte|lua|dart|r|m|mm|pl|ex|exs|erl|clj|hs|ml|zig|nim|sol"
+)
+_CODE_FILE = re.compile(rf"\.({CODE_EXTENSIONS})$", re.I)
+_WRITES_CODE = re.compile(
+    rf"(>>?|\btee\b(\s+-a)?)\s*['\"]?[^\s'\";&|]+\.({CODE_EXTENSIONS})\b"
+    rf"|\b(sed|perl)\s+-\w*i\w*\b[^|;&]*\.({CODE_EXTENSIONS})\b"
+    rf"|\b(cp|mv|install)\s+[^|;&]*\s[^\s|;&]+\.({CODE_EXTENSIONS})\s*($|[;&|])"
+    rf"|open\([^)]*\.({CODE_EXTENSIONS})['\"][^)]*['\"][wa]",
+    re.I,
+)
+
+
+def planner_may_edit_code() -> bool:
+    return os.environ.get(PLANNER_EDITS_ENV, "").strip().lower() in ("on", "1", "true", "yes")
+
+
+def _code_written_by(command: str) -> bool:
+    return bool(_WRITES_CODE.search(command or ""))
 MAX_CODE_LINES_IN_INSTRUCTIONS = 15
 _FENCED = re.compile(r"```[^\n]*\n(.*?)```", re.S)
 
@@ -1332,6 +1357,12 @@ class Dispatcher:
         if tool_name == "search":
             return ws.search(args["pattern"], args.get("path") or ".", args.get("glob") or "")
         if tool_name == "edit_file":
+            if _CODE_FILE.search(str(args.get("path") or "")) and not planner_may_edit_code():
+                return (
+                    f"edit_file failed: {args.get('path')} is code, and code is written only by the coding model. Nothing "
+                    f"was changed. Call delegate_coding_task with path={args.get('path')!r} and describe the change "
+                    "(what to change and why, the exact error if fixing one); the current file is sent along automatically."
+                )
             new_lines = len(str(args["new_string"]).splitlines())
             if new_lines > MAX_EDIT_LINES:
                 return (
@@ -1348,6 +1379,11 @@ class Dispatcher:
             return ws.delete_path(args["path"], bool(args.get("recursive")))
         if tool_name == "run_command":
             command = args.get("command") or args.get("instructions") or ""
+            if _code_written_by(command) and not planner_may_edit_code():
+                return (
+                    "run_command failed: that command writes into a code file, and code is written only by the coding "
+                    "model. Nothing was run. Use delegate_coding_task with the file's path and describe the change."
+                )
             result = ws.run_command(command, args.get("timeout") or 300)
             if CHECK_COMMAND.search(command):
                 if result.startswith("exit code 0"):

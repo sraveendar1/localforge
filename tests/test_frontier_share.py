@@ -114,11 +114,11 @@ def test_a_big_edit_file_is_turned_back_to_the_local_model(tmp_path):
     assert (tmp_path / "app.py").read_text() == "x = 1\n"  # nothing changed
 
 
-def test_a_small_fix_up_is_still_allowed(tmp_path):
-    (tmp_path / "app.py").write_text("x = 1\n")
+def test_a_small_fix_up_to_a_text_file_is_still_allowed(tmp_path):
+    (tmp_path / "settings.toml").write_text("x = 1\n")
     d = Dispatcher(_hw(), catalog=CODER, workspace=Workspace(tmp_path, lambda *a: True))
-    out = d.dispatch("edit_file", {"path": "app.py", "old_string": "x = 1", "new_string": "x = 2"})
-    assert out.startswith("Updated app.py")
+    out = d.dispatch("edit_file", {"path": "settings.toml", "old_string": "x = 1", "new_string": "x = 2"})
+    assert out.startswith("Updated settings.toml")
 
 
 def test_instructions_full_of_code_are_refused(tmp_path):
@@ -145,3 +145,26 @@ def test_the_orchestrator_is_told_its_four_jobs():
     for job in ("plan the work", "delegate the writing", "validate what they produce", "reconcile"):
         assert job in SYSTEM_PROMPT
     assert "as good as if you had written all of it yourself" in SYSTEM_PROMPT
+
+
+def test_the_planner_never_writes_code_itself(tmp_path, monkeypatch):
+    """Code comes only from the coding model: edit_file on a source file and shell writes into one are refused."""
+    from localforge import tools
+    from localforge.workspace import Workspace
+
+    (tmp_path / "app.py").write_text("x = 1\n")
+    (tmp_path / "notes.txt").write_text("todo\n")
+    d = tools.Dispatcher.__new__(tools.Dispatcher)
+    d.workspace = Workspace(tmp_path, approver=lambda *a: True)
+    d._last_check_failure, d._check_failure_shown = None, True
+    out = d._workspace_call("edit_file", {"path": "app.py", "old_string": "x = 1", "new_string": "x = 2"})
+    assert out.startswith("edit_file failed") and "delegate_coding_task" in out
+    assert (tmp_path / "app.py").read_text() == "x = 1\n"
+    assert "Updated" in d._workspace_call("edit_file", {"path": "notes.txt", "old_string": "todo", "new_string": "done"})
+    for cmd in ("cat > app.py <<'EOF'\nprint(1)\nEOF", "echo 'x=3' >> app.py", "sed -i 's/1/2/' app.py",
+                "printf 'a' | tee src/b.ts", "python3 -c \"open('c.js','w').write('1')\""):
+        assert d._workspace_call("run_command", {"command": cmd}).startswith("run_command failed"), cmd
+    assert (tmp_path / "app.py").read_text() == "x = 1\n"
+    assert "exit code 0" in d._workspace_call("run_command", {"command": "echo hi > out.log"})  # not code
+    monkeypatch.setenv(tools.PLANNER_EDITS_ENV, "on")
+    assert "Updated" in d._workspace_call("edit_file", {"path": "app.py", "old_string": "x = 1", "new_string": "x = 2"})

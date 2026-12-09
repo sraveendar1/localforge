@@ -24,6 +24,7 @@ from rich.panel import Panel
 from rich.progress import BarColumn, DownloadColumn, Progress, TextColumn, TimeRemainingColumn, TransferSpeedColumn
 from rich.table import Table
 
+from localforge import approvals
 from localforge import brief, cli_transport, config, delegate_target, local_transport, memory, model_fit, project_models, provider_check, repl, spend, task_summary, theme, trust, upgrades, usage_store
 from localforge.advisor import recommend_models
 from localforge.backends.ollama import OllamaBackend
@@ -1521,7 +1522,7 @@ class _LiveActivity:
         to ask on, the change is refused and the orchestrator is told so.
         """
         self._stop_spinner()
-        if kind != "push" and (_session.auto_approve or kind in _session.always_allow):
+        if approvals.god_mode() or (kind != "push" and (_session.auto_approve or kind in _session.always_allow)):
             self._print_change(kind, title, detail)
             self._note_change(kind, True)
             return True
@@ -1752,7 +1753,7 @@ class _BackgroundActivity(_LiveActivity):
             self.runner.state.waiting_for = ""
 
     def approve(self, kind: str, title: str, detail: str) -> bool:
-        if kind != "push" and (_session.auto_approve or kind in _session.always_allow):
+        if approvals.god_mode() or (kind != "push" and (_session.auto_approve or kind in _session.always_allow)):
             self._print_change(kind, title, detail)
             self._note_change(kind, True)
             return True
