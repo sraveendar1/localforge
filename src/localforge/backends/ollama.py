@@ -339,8 +339,8 @@ _trained_context: dict[str, int | None] = {}
 
 
 class OllamaBackend:
-    def __init__(self, base_url: str = OLLAMA_BASE_URL, timeout: float = 300.0):
-        self.base_url = base_url
+    def __init__(self, base_url: str | None = None, timeout: float = 300.0):
+        self.base_url = base_url or OLLAMA_BASE_URL
         self.timeout = timeout
 
     def _client(self, timeout: float | httpx.Timeout | None = None) -> httpx.Client:

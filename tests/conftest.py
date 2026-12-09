@@ -154,3 +154,31 @@ def _fresh_trained_windows():
 
     ollama._trained_context.clear()
     ollama._sticky_ctx.clear()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_ollama(monkeypatch, tmp_path_factory):
+    """Never reach the developer's own Ollama or find their own install. On a machine with
+    Ollama running and models pulled, tests used to read the real model list (16 failures
+    on a Mac). Tests that need Ollama use their own stand-in server or a mocked client."""
+    import shutil as _shutil
+
+    from localforge import local_transport, ollama_install
+    from localforge.backends import BACKENDS, ollama
+
+    closed = "http://127.0.0.1:9"  # nothing listens on the discard port: refused at once
+    monkeypatch.setattr(ollama, "OLLAMA_BASE_URL", closed)
+    monkeypatch.setattr(local_transport, "OLLAMA_BASE_URL", closed)
+    monkeypatch.setattr(BACKENDS["ollama"], "base_url", closed)
+
+    home = tmp_path_factory.mktemp("home")
+    monkeypatch.setattr(ollama_install, "_home", lambda: home)
+    real_candidates, real_app = ollama_install.candidates, ollama_install.mac_app
+
+    def _under_home(path):
+        return path is not None and str(path).startswith(str(ollama_install._home()))
+
+    monkeypatch.setattr(ollama_install, "candidates", lambda: [p for p in real_candidates() if _under_home(p)])
+    monkeypatch.setattr(ollama_install, "mac_app", lambda: (lambda a: a if _under_home(a) else None)(real_app()))
+    real_which = _shutil.which
+    monkeypatch.setattr(_shutil, "which", lambda name, *a, **k: None if name == "ollama" else real_which(name, *a, **k))
