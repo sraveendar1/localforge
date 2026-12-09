@@ -124,3 +124,29 @@ def test_a_mid_task_message_that_might_mean_stop_or_later_is_read_by_the_decisio
     assert midrun_decision("once this is done, write the README too").choice == "queue"
     model["reply"] = "garbage"
     assert midrun_decision("once this is done, write the README too").choice == "note"  # safe default
+
+
+def test_godmode_slash_command_in_the_app_says_so_and_clears_waiting_approvals(tmp_path):
+    import io, json, threading
+    from localforge.serve import StdioServer
+
+    out = io.StringIO()
+    server = StdioServer(tmp_path, "gpt-5", out=out, inp=io.StringIO(), scratch_root=tmp_path / "s")
+    answers = []
+    waiting = threading.Thread(target=lambda: answers.append(server.approve("write", "Write a.py", "+x")), daemon=True)
+    waiting.start()
+    for _ in range(100):
+        if server._pending:
+            break
+        threading.Event().wait(0.01)
+    try:
+        server.handle_godmode_command("on")
+        waiting.join(5)
+        events = [json.loads(l) for l in out.getvalue().splitlines() if l.strip()]
+        assert answers == [True]
+        assert {"type": "god_mode", "enabled": True}.items() <= next(e for e in events if e["type"] == "god_mode").items()
+        assert any("GodMode is ON" in e.get("text", "") for e in events)
+        server.handle_godmode_command("off")
+        assert approvals.god_mode() is False
+    finally:
+        approvals.set_god_mode(False)

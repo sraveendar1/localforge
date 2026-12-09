@@ -35,6 +35,7 @@ SLASH_HELP = """[bold]Commands:[/bold]
   /memory           show this folder's memory (/memory forget <name>, /memory clear)
   /scratch          list this session's scratchpad (/scratch clear to empty it)
   /auto <on|off>    approve file changes and commands without asking
+  /godmode <on|off>  skip EVERY permission prompt this session (deletes, pushes too)
   /stream <on|off>  print local models' output in full while they write
   /why              explain what you're being asked to approve (or just ask in words)
   /model <id>       show or switch the orchestrator (a local Ollama model or a cloud one)

@@ -3115,6 +3115,22 @@ def auto(
         console.print("[success]Auto-approve off[/success]: you'll be asked before each change or command.")
 
 
+@app.command()
+def godmode(
+    state: str = typer.Argument(None, help="on or off; omit to show."),
+) -> None:
+    """Skip every permission prompt for this session (deletes and pushes too). Never saved."""
+    if state in ("on", "off"):
+        approvals.set_god_mode(state == "on")
+    elif state:
+        console.print("[error]Usage: /godmode on or /godmode off[/error]")
+        raise typer.Exit(1)
+    if approvals.god_mode():
+        console.print(f"[error]⚠ {approvals.GOD_WARNING}[/error]")
+    else:
+        console.print("[success]GodMode is off[/success]: changes, commands, deletes and pushes are asked about.")
+
+
 def _record_usage(frontier_model: str, stats) -> None:
     """Keep this task in the project's usage history, so /usage can still
     show it after the session ends. Never worth failing a task over."""

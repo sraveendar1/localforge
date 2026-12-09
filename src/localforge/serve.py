@@ -1048,7 +1048,7 @@ class StdioServer:
             plan_pending = bool(getattr(result.stats, "plan_pending", False))
             # Auto-approve covers the plan too (reported: "auto approve is not being honored, it is asking
             # everything"): the plan is still shown first, then the work goes ahead without waiting.
-            auto_plan = plan_pending and self.auto_approve
+            auto_plan = plan_pending and (self.auto_approve or approvals.god_mode())
             self._plan_pending = plan_pending
             if plan_pending:
                 self._plan_answer = result.answer
@@ -1082,7 +1082,7 @@ class StdioServer:
             if needs_setup:
                 self._emit_setup_status()
         finally:
-            if getattr(self, "_auto_plan_next", False) and self.auto_approve and self._plan_pending and not self._cancel.is_set():
+            if getattr(self, "_auto_plan_next", False) and (self.auto_approve or approvals.god_mode()) and self._plan_pending and not self._cancel.is_set():
                 self._auto_plan_next = False
                 self.emit("approval_auto", kind="plan", title="the plan (Auto-approve is on; say “stop” to stop it)", detail="")
                 self._approve_plan()
@@ -1516,7 +1516,7 @@ class StdioServer:
                 # Only now may this folder's saved models apply (see project_models.py).
                 self._adopt_project_models()
                 self._announce_replacements()
-                self.emit("settings", auto_approve=self.auto_approve, model=self.frontier_model, busy=self.busy, stream_output=self.stream_output)
+                self.emit("settings", auto_approve=self.auto_approve, model=self.frontier_model, busy=self.busy, stream_output=self.stream_output, god_mode=approvals.god_mode())
                 self._emit_advanced_model()
             # "No" ends the session, same as the terminal prompt.
             return self.trusted
@@ -1571,6 +1571,8 @@ class StdioServer:
                     self.handle_stream_command(arg)
                 elif cmd == "/plan":
                     self.handle_plan_command(arg)
+                elif cmd == "/godmode":
+                    self.handle_godmode_command(arg)
                 elif cmd in ("/push", "/commit"):
                     self.handle_push_command(arg)
                 elif cmd == "/pull":
@@ -1663,7 +1665,7 @@ class StdioServer:
         elif message_type == "configured_models_request":
             self.emit("configured_models", models=_models())
         elif message_type == "get_state":
-            self.emit('settings', auto_approve=self.auto_approve, model=self.frontier_model, busy=self.busy, stream_output=self.stream_output)
+            self.emit('settings', auto_approve=self.auto_approve, model=self.frontier_model, busy=self.busy, stream_output=self.stream_output, god_mode=approvals.god_mode())
             self.emit('todos_updated', todos=self._todos)
             self._emit_queue()
         elif message_type == "budget_request":
@@ -1773,7 +1775,7 @@ class StdioServer:
             if model:
                 if problem := self._switch_orchestrator(model):
                     self.emit("error", message=problem)
-                self.emit('settings', auto_approve=self.auto_approve, model=self.frontier_model, busy=self.busy, stream_output=self.stream_output)
+                self.emit('settings', auto_approve=self.auto_approve, model=self.frontier_model, busy=self.busy, stream_output=self.stream_output, god_mode=approvals.god_mode())
         elif message_type == "advanced_model_request":
             self._emit_advanced_model()
         elif message_type == "delegate_options_request":
@@ -1808,10 +1810,10 @@ class StdioServer:
         elif message_type == "set_auto":
             self.auto_approve = bool(message.get('enabled', False))
             save_auto_approve(self.root, self.auto_approve)
-            self.emit('settings', auto_approve=self.auto_approve, model=self.frontier_model, busy=self.busy, stream_output=self.stream_output)
+            self.emit('settings', auto_approve=self.auto_approve, model=self.frontier_model, busy=self.busy, stream_output=self.stream_output, god_mode=approvals.god_mode())
         elif message_type == "set_stream":
             self.stream_output = message.get('enabled', False)
-            self.emit('settings', auto_approve=self.auto_approve, model=self.frontier_model, busy=self.busy, stream_output=self.stream_output)
+            self.emit('settings', auto_approve=self.auto_approve, model=self.frontier_model, busy=self.busy, stream_output=self.stream_output, god_mode=approvals.god_mode())
         elif message_type == "approval_response":
             self._resolve(str(message.get('id', '')), str(message.get('decision', 'decline')))
         elif message_type == "cancel":
@@ -2093,7 +2095,7 @@ class StdioServer:
     def _setup_result(self, ok: bool, message: str) -> None:
         self.emit("setup_result", ok=ok, message=message)
         self._emit_setup_status()
-        self.emit("settings", auto_approve=self.auto_approve, model=self.frontier_model, busy=self.busy, stream_output=self.stream_output)
+        self.emit("settings", auto_approve=self.auto_approve, model=self.frontier_model, busy=self.busy, stream_output=self.stream_output, god_mode=approvals.god_mode())
         self._emit_orchestrator_options()
         self._emit_advanced_model()
 
@@ -2999,7 +3001,7 @@ class StdioServer:
             # Matches the CLI's `/auto` with no argument: toggle rather than
             # force off, so a bare "/auto" from the GUI behaves the same way.
             self.auto_approve = not self.auto_approve
-        self.emit("settings", auto_approve=self.auto_approve, model=self.frontier_model, busy=self.busy, stream_output=self.stream_output)
+        self.emit("settings", auto_approve=self.auto_approve, model=self.frontier_model, busy=self.busy, stream_output=self.stream_output, god_mode=approvals.god_mode())
         self.emit("system_text", text="Auto-approve is on: file changes and commands go ahead without asking." if self.auto_approve else "Auto-approve is off: you'll be asked before each change or command.")
 
     def handle_run_command(self, arg: str):
@@ -3047,6 +3049,7 @@ class StdioServer:
             {"name": "/compact", "description": "Compact the conversation history"},
             {"name": "/tell <note>", "description": "Append a note for the running task"},
             {"name": "/plan on|off", "description": "Propose a plan to approve before anything is built (on by default)"},
+            {"name": "/godmode on|off", "description": "Skip every permission prompt for this session (dangerous: deletes and pushes too)"},
         ]
         self.emit("command_help", commands=commands)
 
@@ -3084,6 +3087,22 @@ class StdioServer:
             lines.append(f"Auto-approve is {'on' if self.auto_approve else 'off'}")
             self.emit("why", lines=lines)
 
+    def handle_godmode_command(self, arg: str):
+        """/godmode on|off: "dangerously skip permissions" for this session. Never saved."""
+        arg = arg.strip().lower()
+        if arg not in ("on", "off", ""):
+            self.emit("error", message="Usage: /godmode on or /godmode off.")
+            return
+        if arg:
+            approvals.set_god_mode(arg == "on")
+            if arg == "on" and self._pending:
+                for request_id in list(self._pending):
+                    self._resolve(request_id, "approve")
+        on = approvals.god_mode()
+        self.emit("god_mode", enabled=on)
+        self.emit("system_text", text=approvals.GOD_WARNING if on else
+                  "GodMode is off: changes, commands, deletes and pushes are asked about again (Auto-approve still applies if it's on).")
+
     def handle_plan_command(self, arg: str):
         arg = arg.strip().lower()
         if arg in ("on", "off"):
@@ -3106,7 +3125,7 @@ class StdioServer:
             self.stream_output = True
         elif arg.lower() == "off":
             self.stream_output = False
-        self.emit("settings", auto_approve=self.auto_approve, model=self.frontier_model, busy=self.busy, stream_output=self.stream_output)
+        self.emit("settings", auto_approve=self.auto_approve, model=self.frontier_model, busy=self.busy, stream_output=self.stream_output, god_mode=approvals.god_mode())
         self.emit("system_text", text="Streaming is on: local model output is shown as it is written." if self.stream_output else "Streaming is off.")
 
     def serve_forever(self) -> None:

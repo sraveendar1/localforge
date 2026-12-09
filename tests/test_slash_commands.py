@@ -146,7 +146,7 @@ def test_trimmed_commands_are_off_the_menu_and_help_but_still_answer():
     helped = {c["name"].split()[0].rstrip(",") for c in captured[0][1]["commands"]}
     for cmd in StdioServer.HIDDEN_COMMANDS:
         assert cmd not in menu and cmd not in helped
-    assert len(menu) <= 18  # 17, plus /pull (asked for: push and pull from the app)
+    assert len(menu) <= 19  # 17, plus /pull (push and pull from the app) and /godmode
     source = (Path(__file__).parents[1] / "src/localforge/serve.py").read_text()
     for cmd in StdioServer.HIDDEN_COMMANDS:  # each still has its handler, so typing it isn't an error
         assert f'"{cmd}"' in source.split("HIDDEN_COMMANDS")[0]

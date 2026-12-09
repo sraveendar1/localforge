@@ -132,6 +132,7 @@ export type ChatState = {
   running: boolean;
   model: string;
   autoApprove: boolean;
+  godMode: boolean;
   usage: Usage;
   usageHistory: { previousSession: UsageTotals | null; allTime: UsageTotals | null };
   configuredModels: ConfiguredModel[];
@@ -213,6 +214,7 @@ export const initialState: ChatState = {
   running: false,
   model: "",
   autoApprove: false,
+  godMode: false,
   usage: {
     frontierPromptTokens: 0,
     frontierCompletionTokens: 0,
@@ -441,7 +443,7 @@ export function applyEvent(state: ChatState, ev: any): ChatState {
 function applyEventBase(state: ChatState, ev: any): ChatState {
   switch (ev.type) {
     case "ready":
-      return { ...state, connected: true, version: String(ev.version ?? state.version), model: ev.model ?? "", autoApprove: !!ev.auto_approve, streamOutput: ev.stream_output ?? state.streamOutput };
+      return { ...state, connected: true, version: String(ev.version ?? state.version), model: ev.model ?? "", autoApprove: !!ev.auto_approve, godMode: !!ev.god_mode, streamOutput: ev.stream_output ?? state.streamOutput };
     case "trust_required":
       return { ...state, trustRequired: String(ev.folder ?? "") };
     case "trust_result":
@@ -518,6 +520,8 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
       return addItem({ ...state, running: false, status: "", approvals: [] }, { kind: "note", text: "Stopped." });
     case "error":
       return withStats(addError({ ...state, running: false, approvals: [] }, String(ev.message ?? "error"), ev.detail ? String(ev.detail) : undefined), ev.stats);
+    case "god_mode":
+      return { ...state, godMode: !!ev.enabled };
     case "settings":
       return { ...state, autoApprove: !!ev.auto_approve, model: ev.model ?? state.model, streamOutput: ev.stream_output ?? state.streamOutput };
     case "system_stats":
@@ -529,7 +533,7 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
     case "session_reset":
       // usageHistory and configuredModels are project-level, not session-level
       // (they don't reset when the conversation does -- the folder is unchanged).
-      return { ...initialState, version: state.version, upgrade: state.upgrade, decision: state.decision, connected: state.connected, signinNeeded: state.signinNeeded, connectors: state.connectors, backendStartedAt: state.backendStartedAt, model: state.model, autoApprove: state.autoApprove, streamOutput: state.streamOutput, usageHistory: state.usageHistory, configuredModels: state.configuredModels, orchestratorOptions: state.orchestratorOptions, setup: state.setup, pulls: state.pulls, wizard: state.wizard, budgets: state.budgets, localModelTargets: state.localModelTargets, modelsSource: state.modelsSource };
+      return { ...initialState, version: state.version, upgrade: state.upgrade, decision: state.decision, connected: state.connected, signinNeeded: state.signinNeeded, connectors: state.connectors, backendStartedAt: state.backendStartedAt, model: state.model, autoApprove: state.autoApprove, godMode: state.godMode, streamOutput: state.streamOutput, usageHistory: state.usageHistory, configuredModels: state.configuredModels, orchestratorOptions: state.orchestratorOptions, setup: state.setup, pulls: state.pulls, wizard: state.wizard, budgets: state.budgets, localModelTargets: state.localModelTargets, modelsSource: state.modelsSource };
     case "upgrade_plan":
       return { ...state, upgrade: { ...state.upgrade, plan: { upgrades: [], remove: [], unused_own: [], download_gb: 0, freed_gb: 0, blocked: null, empty: true, ...ev, ok: !!ev.ok } } };
     case "upgrade_result":

@@ -417,6 +417,11 @@ function App() {
         >
           {needsSetup ? "Set up models…" : chat.model || "model"}
         </button>
+        {chat.godMode && (
+          <button data-testid="godmode-badge" className="shrink-0 rounded border border-red-500 bg-red-950 px-2 py-0.5 text-sm font-bold text-red-300"
+            title="Every change, command, delete and push runs without asking, for this session. Click to turn it off."
+            onClick={() => send({ type: "user_message", text: "/godmode off" })}>⚠ GodMode</button>
+        )}
         <label className="flex shrink-0 items-center gap-1 text-sm"><input type="checkbox" checked={chat.autoApprove} disabled={!chat.connected} onChange={e => send({ type: "set_auto", enabled: e.target.checked })} />Auto-approve</label>
         <button className="shrink-0 rounded-sm border border-mx-dim bg-mx-panel2 px-3 py-1 text-sm text-mx-green hover:border-mx-mid hover:text-mx-bright disabled:opacity-50" data-testid="connectors-button" disabled={!chat.connected || !!chat.trustRequired} title="Connect GitHub and other services to this project" onClick={() => setConnectorsOpen(true)}>
           Connectors
