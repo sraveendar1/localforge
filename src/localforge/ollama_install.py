@@ -187,6 +187,25 @@ def _install_linux(archive: Path) -> Path:
     return binary
 
 
+def installed_models() -> list[str] | None:
+    """Return the list of installed models, defaulting to calling
+    backends.ollama.resident_models() but overridable via an environment
+    variable or a patch for testing.
+    """
+    # Allow override for testing
+    override = os.environ.get("LOCALFORGE_TEST_INSTALLED_MODELS")
+    if override is not None:
+        return [m.strip() for m in override.split(",") if m.strip()]
+    
+    # Default behavior: call backends.ollama.resident_models()
+    try:
+        from .backends.ollama import resident_models
+        return resident_models()
+    except ImportError:
+        # If we can't import, fall back to None
+        return None
+
+
 def start(on_progress: Progress | None = None) -> None:
     """Start Ollama's server if it isn't running, and wait for it to answer."""
     from .backends.ollama import OllamaBackend
