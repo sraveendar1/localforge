@@ -23,11 +23,17 @@ from pathlib import Path
 from localforge import config, memory
 
 GITHUB_TOKEN_ENV = "LOCALFORGE_GITHUB_TOKEN"
+NOTION_TOKEN_ENV = "LOCALFORGE_NOTION_TOKEN"
+SLACK_TOKEN_ENV = "LOCALFORGE_SLACK_TOKEN"
+WORDPRESS_TOKEN_ENV = "LOCALFORGE_WORDPRESS_TOKEN"
 TOKEN_PAGE = "https://github.com/settings/tokens/new?scopes=repo&description=LocalForge"
 PROTECTED_BRANCHES = {"main", "master"}
 GIT_TIMEOUT = 120
 CATALOG = [
     {"id": "github", "name": "GitHub", "description": "Commit and push this project's changes to its GitHub repository."},
+    {"id": "notion", "name": "Notion", "description": "Sync data from Notion to this project."},
+    {"id": "slack", "name": "Slack", "description": "Fetch data from Slack for this project."},
+    {"id": "wordpress", "name": "WordPress", "description": "Fetch data from WordPress for this project."},
 ]
 _FILE = "connectors.json"
 
@@ -140,6 +146,164 @@ def connect_github(token: str) -> tuple[bool, str]:
 
 def disconnect_github() -> None:
     config.save({GITHUB_TOKEN_ENV: "", "LOCALFORGE_GITHUB_LOGIN": ""})
+
+
+# --- the Notion account --------------------------------------------------------------------------
+
+def notion_token() -> str:
+    return os.environ.get(NOTION_TOKEN_ENV, "").strip()
+
+
+def verify_notion(token: str, timeout: float = 15.0) -> tuple[str | None, str]:
+    """(workspace_id, "") when Notion accepts the token, else (None, why). Uses httpx."""
+    import httpx
+
+    try:
+        resp = httpx.get(
+            "https://api.notion.com/v1/users/me",
+            headers={"Authorization": f"Bearer {token}", "Notion-Version": "2022-06-28", "User-Agent": "localforge"},
+            timeout=timeout,
+            verify=tls_verify(),
+        )
+    except httpx.HTTPError as exc:
+        text = str(exc)
+        if "CERTIFICATE_VERIFY_FAILED" in text or "certificate" in text.lower():
+            return None, ("couldn't make a trusted connection to Notion: something on this network (a company proxy, "
+                          f"VPN or antivirus) is replacing Notion's certificate. Ask IT to trust it, or try another network ({text[:120]})")
+        return None, f"couldn't reach Notion ({text[:160]}). Check your internet connection or VPN, then try again"
+    if resp.status_code in (401, 403):
+        return None, "Notion rejected that token (it may be expired, revoked, or copied incompletely)"
+    if resp.status_code != 200:
+        return None, f"Notion answered {resp.status_code}"
+    try:
+        user_data = resp.json()
+        workspace_id = str(user_data.get("bot", {}).get("owner", {}).get("workspace", "") or "")
+        if not workspace_id:
+            return None, "This token isn't from a bot; only bot tokens can be used with LocalForge"
+    except ValueError:
+        return None, "Notion's answer couldn't be read"
+    return workspace_id or None, "" if workspace_id else "Notion didn't provide a workspace ID"
+
+
+def connect_notion(token: str) -> tuple[bool, str]:
+    token = clean_token(token)
+    if not re.fullmatch(r"secret_[A-Za-z0-9]{40}", token):
+        return False, "That doesn't look like a Notion bot token. Copy the whole token from your Notion workspace settings."
+    workspace_id, why = verify_notion(token)
+    if not workspace_id:
+        return False, f"Not saved: {why}."
+    config.save({NOTION_TOKEN_ENV: token, "LOCALFORGE_NOTION_WORKSPACE_ID": workspace_id})
+    return True, f"Connected to Notion workspace {workspace_id}."
+
+
+def disconnect_notion() -> None:
+    config.save({NOTION_TOKEN_ENV: "", "LOCALFORGE_NOTION_WORKSPACE_ID": ""})
+
+
+# --- the Slack account --------------------------------------------------------------------------
+
+def slack_token() -> str:
+    return os.environ.get(SLACK_TOKEN_ENV, "").strip()
+
+
+def verify_slack(token: str, timeout: float = 15.0) -> tuple[str | None, str]:
+    """(team_id, "") when Slack accepts the token, else (None, why). Uses httpx."""
+    import httpx
+
+    try:
+        resp = httpx.get(
+            "https://slack.com/api/auth.test",
+            headers={"Authorization": f"Bearer {token}", "User-Agent": "localforge"},
+            timeout=timeout,
+            verify=tls_verify(),
+        )
+    except httpx.HTTPError as exc:
+        text = str(exc)
+        if "CERTIFICATE_VERIFY_FAILED" in text or "certificate" in text.lower():
+            return None, ("couldn't make a trusted connection to Slack: something on this network (a company proxy, "
+                          f"VPN or antivirus) is replacing Slack's certificate. Ask IT to trust it, or try another network ({text[:120]})")
+        return None, f"couldn't reach Slack ({text[:160]}). Check your internet connection or VPN, then try again"
+    if resp.status_code in (401, 403):
+        return None, "Slack rejected that token (it may be expired, revoked, or copied incompletely)"
+    if resp.status_code != 200:
+        return None, f"Slack answered {resp.status_code}"
+    try:
+        data = resp.json()
+        if not data.get("ok"):
+            return None, "Slack's API returned an error: " + str(data.get("error", "unknown"))
+        team_id = str(data.get("team_id") or "")
+    except ValueError:
+        return None, "Slack's answer couldn't be read"
+    return team_id or None, "" if team_id else "Slack didn't provide a team ID"
+
+
+def connect_slack(token: str) -> tuple[bool, str]:
+    token = clean_token(token)
+    if not re.fullmatch(r"xoxb-[A-Za-z0-9]{32}", token):
+        return False, "That doesn't look like a Slack bot token. Copy the whole token from your Slack app settings."
+    team_id, why = verify_slack(token)
+    if not team_id:
+        return False, f"Not saved: {why}."
+    config.save({SLACK_TOKEN_ENV: token, "LOCALFORGE_SLACK_TEAM_ID": team_id})
+    return True, f"Connected to Slack workspace {team_id}."
+
+
+def disconnect_slack() -> None:
+    config.save({SLACK_TOKEN_ENV: "", "LOCALFORGE_SLACK_TEAM_ID": ""})
+
+
+# --- the WordPress account --------------------------------------------------------------------------
+
+def wordpress_token() -> str:
+    return os.environ.get(WORDPRESS_TOKEN_ENV, "").strip()
+
+
+def verify_wordpress(token: str, url: str, timeout: float = 15.0) -> tuple[str | None, str]:
+    """(site_id, "") when WordPress accepts the token and URL, else (None, why). Uses httpx."""
+    import httpx
+
+    try:
+        resp = httpx.get(
+            f"{url}/wp-json/wp/v2/users/me",
+            headers={"Authorization": f"Bearer {token}", "User-Agent": "localforge"},
+            timeout=timeout,
+            verify=tls_verify(),
+        )
+    except httpx.HTTPError as exc:
+        text = str(exc)
+        if "CERTIFICATE_VERIFY_FAILED" in text or "certificate" in text.lower():
+            return None, ("couldn't make a trusted connection to WordPress: something on this network (a company proxy, "
+                          f"VPN or antivirus) is replacing WordPress's certificate. Ask IT to trust it, or try another network ({text[:120]})")
+        return None, f"couldn't reach WordPress ({text[:160]}). Check your internet connection or VPN, then try again"
+    if resp.status_code in (401, 403):
+        return None, "WordPress rejected that token (it may be expired, revoked, or copied incompletely)"
+    if resp.status_code != 200:
+        return None, f"WordPress answered {resp.status_code}"
+    try:
+        data = resp.json()
+        site_id = str(data.get("id") or "")
+    except ValueError:
+        return None, "WordPress's answer couldn't be read"
+    return site_id or None, "" if site_id else "WordPress didn't provide a site ID"
+
+
+def connect_wordpress(token: str, url: str) -> tuple[bool, str]:
+    token = clean_token(token)
+    if not re.fullmatch(r"[A-Za-z0-9]{32}", token):
+        return False, "That doesn't look like a WordPress token. Copy the whole token from your WordPress site."
+    # Verify the URL format
+    if not re.match(r"^https?://[^\s/$.?#].[^\s]*$", url):
+        return False, "That doesn't look like a valid WordPress URL. Please provide a full URL (e.g., https://example.com)."
+    
+    site_id, why = verify_wordpress(token, url)
+    if not site_id:
+        return False, f"Not saved: {why}."
+    config.save({WORDPRESS_TOKEN_ENV: token, "LOCALFORGE_WORDPRESS_SITE_ID": site_id, "LOCALFORGE_WORDPRESS_URL": url})
+    return True, f"Connected to WordPress site {site_id} at {url}."
+
+
+def disconnect_wordpress() -> None:
+    config.save({WORDPRESS_TOKEN_ENV: "", "LOCALFORGE_WORDPRESS_SITE_ID": "", "LOCALFORGE_WORDPRESS_URL": ""})
 
 
 # --- git -----------------------------------------------------------------------------------------
