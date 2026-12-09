@@ -23,6 +23,8 @@ from collections.abc import Callable
 
 import psutil
 
+from localforge.condense import CONDENSE_AT, condense
+
 # (kind, title, detail) -> allowed? kind is "write", "delete", "command" or
 # "download"; detail is a diff, a listing or the command line. Without an
 # approver every change is refused.
@@ -383,9 +385,33 @@ class Workspace:
                 pass
             return f"Command timed out after {timeout}s: {command}"
         output = (stdout or "") + (("\n" + stderr) if stderr else "")
+        saved = self._save_full_output(command, proc.returncode, output)
+        if saved:
+            short, _ = condense(output.strip())
+            total = output.count("\n") + 1
+            return (
+                f"exit code {proc.returncode}\n{short}\n"
+                f"[localforge: the output was {total} lines; only the failures, errors and the summary are shown. "
+                f"The full output is in {saved} (read_file it if you need more).]"
+            )
         if len(output) > MAX_OUTPUT_CHARS:
             output = f"[... first {len(output) - MAX_OUTPUT_CHARS} chars cut ...]\n" + output[-MAX_OUTPUT_CHARS:]
         return f"exit code {proc.returncode}\n{output.strip()}"
+
+    def _save_full_output(self, command: str, code: int, output: str) -> str | None:
+        """Keep a long output whole in the scratchpad and return its path there, or None when
+        it's short enough to show as is (or there's no scratchpad to keep it in)."""
+        if self.scratch is None or len(output) <= CONDENSE_AT:
+            return None
+        folder = self.scratch / "command-output"
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            number = sum(1 for _ in folder.glob("*.txt")) + 1
+            name = f"{number:03d}.txt"
+            (folder / name).write_text(f"$ {command}\nexit code {code}\n\n{output}", encoding="utf-8")
+        except OSError:
+            return None
+        return f"{SCRATCH_PREFIX}/command-output/{name}"
 
     # --- context for the orchestrator -------------------------------------------
 
