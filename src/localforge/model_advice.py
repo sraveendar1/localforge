@@ -105,7 +105,7 @@ def _writers(hw: HardwareProfile, installed: set[str] | None, catalog: list[Mode
     if picks.get("coding") is None and "coding" in pinned:
         picks["coding"] = pinned["coding"]
     shared = share_text_model(picks, hw, installed, planner=planner, share_installed=True,
-                              also_loaded=tuple(pinned.values())) if picks.get("coding") else picks
+                              also_loaded=tuple(pinned.values()), catalog=catalog) if picks.get("coding") else picks
     result = {m: e for m, e in shared.items() if e is not None}
     result.update(pinned)
     return result
@@ -168,9 +168,9 @@ def automatic_plan(hw: HardwareProfile, installed: set[str] | None, planner_mode
                    catalog: list[ModelEntry] | None = None) -> dict:
     """What Automatic uses for each writing role on this machine, and what it would download.
 
-    The best balanced pick per role, counted together with a local planner, with one model doing
-    every job it's at least as good at (share_text_model); an installed model of at least the same
-    quality stands in for a download. The side panels, the wizard and the running task all read the
+    The best balanced pick per role, counted together with a local planner, each role keeping a model
+    made for it when the set fits in memory together (share_text_model); installed models win at equal
+    quality, so a download happens only where it's better. The side panels, the wizard and the running task all read the
     same answer, so the screen says what will really run.
 
     Returns {"roles": {role: {"model", "installed", "disk_gb"}}, "downloads": [names], "download_gb"}."""
@@ -184,17 +184,22 @@ def automatic_plan(hw: HardwareProfile, installed: set[str] | None, planner_mode
             ideal[modality] = best_match(modality, hw, catalog)
         except NoFittingModelError:
             ideal[modality] = None
-    shared = share_text_model(ideal, hw, None, planner=planner) if ideal.get("coding") else ideal
+    coder = ideal.get("coding")
+    if coder is not None and installed is not None and coder.name not in installed:
+        # an installed coder at least as good saves the download
+        same_or_better = [c for c in candidates("coding", hw, catalog, installed)
+                          if c.name in installed and c.runtime == "ollama" and c.quality_tier >= coder.quality_tier]
+        if same_or_better:
+            ideal["coding"] = max(same_or_better, key=lambda c: (c.quality_tier, tokens_per_second(c, hw)))
+    # Each role its own model where the set fits in memory together, installed ones preferred at equal
+    # quality, downloads where they're better (share_text_model's search).
+    shared = share_text_model(ideal, hw, installed, planner=planner, share_installed=True, downloads_ok=True,
+                              catalog=catalog) if ideal.get("coding") else ideal
     roles: dict[str, dict] = {}
     for modality in TEXT_MODALITIES:
         entry = shared.get(modality)
         if entry is None:
             continue
-        if installed is not None and entry.name not in installed:
-            same_or_better = [c for c in candidates(modality, hw, catalog, installed)
-                              if c.name in installed and c.runtime == "ollama" and c.quality_tier >= entry.quality_tier]
-            if same_or_better:
-                entry = max(same_or_better, key=lambda c: (c.quality_tier, tokens_per_second(c, hw)))
         roles[modality] = {"model": entry.name, "installed": installed is not None and entry.name in installed,
                            "disk_gb": entry.disk_gb}
     downloads = sorted({r["model"] for r in roles.values() if not r["installed"]})

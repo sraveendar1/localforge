@@ -18,6 +18,7 @@ import json
 import os
 import re
 import subprocess
+import time
 from pathlib import Path
 
 from localforge import config, memory
@@ -31,9 +32,15 @@ PROTECTED_BRANCHES = {"main", "master"}
 GIT_TIMEOUT = 120
 CATALOG = [
     {"id": "github", "name": "GitHub", "description": "Commit and push this project's changes to its GitHub repository."},
-    {"id": "notion", "name": "Notion", "description": "Sync data from Notion to this project."},
-    {"id": "slack", "name": "Slack", "description": "Fetch data from Slack for this project."},
-    {"id": "wordpress", "name": "WordPress", "description": "Fetch data from WordPress for this project."},
+    {"id": "notion", "name": "Notion", "description": "Sync data from Notion to this project.",
+     "token_page": "https://www.notion.so/profile/integrations",
+     "token_hint": "ntn_… (an internal integration's secret; share the pages it should see with it)"},
+    {"id": "slack", "name": "Slack", "description": "Fetch data from Slack for this project.",
+     "token_page": "https://api.slack.com/apps",
+     "token_hint": "xoxb-… (a bot token from your Slack app's OAuth & Permissions page)"},
+    {"id": "wordpress", "name": "WordPress", "description": "Fetch data from WordPress for this project.",
+     "token_page": "https://wordpress.org/documentation/article/application-passwords/",
+     "token_hint": "username:application password (Users → Profile → Application Passwords)", "needs_url": True},
 ]
 _FILE = "connectors.json"
 
@@ -148,162 +155,188 @@ def disconnect_github() -> None:
     config.save({GITHUB_TOKEN_ENV: "", "LOCALFORGE_GITHUB_LOGIN": ""})
 
 
-# --- the Notion account --------------------------------------------------------------------------
+# --- Notion, Slack, WordPress accounts ---------------------------------------------------------------
+# Each is verified against the service before anything is saved, like GitHub. The token goes in a
+# header, never a URL, and is never put in an event or message.
 
 def notion_token() -> str:
     return os.environ.get(NOTION_TOKEN_ENV, "").strip()
 
 
+def _reach_error(service: str, exc: Exception) -> str:
+    text = str(exc)
+    if "CERTIFICATE_VERIFY_FAILED" in text or "certificate" in text.lower():
+        return (f"couldn't make a trusted connection to {service}: something on this network (a company proxy, VPN "
+                f"or antivirus) is replacing {service}'s certificate. Ask IT to trust it, or try another network")
+    return f"couldn't reach {service} ({text[:160]}). Check your internet connection or VPN, then try again"
+
+
 def verify_notion(token: str, timeout: float = 15.0) -> tuple[str | None, str]:
-    """(workspace_id, "") when Notion accepts the token, else (None, why). Uses httpx."""
+    """(workspace name, "") when Notion accepts the token, else (None, why)."""
     import httpx
 
     try:
-        resp = httpx.get(
-            "https://api.notion.com/v1/users/me",
-            headers={"Authorization": f"Bearer {token}", "Notion-Version": "2022-06-28", "User-Agent": "localforge"},
-            timeout=timeout,
-            verify=tls_verify(),
-        )
+        resp = httpx.get("https://api.notion.com/v1/users/me",
+                         headers={"Authorization": f"Bearer {token}", "Notion-Version": "2022-06-28", "User-Agent": "localforge"},
+                         timeout=timeout, verify=tls_verify())
     except httpx.HTTPError as exc:
-        text = str(exc)
-        if "CERTIFICATE_VERIFY_FAILED" in text or "certificate" in text.lower():
-            return None, ("couldn't make a trusted connection to Notion: something on this network (a company proxy, "
-                          f"VPN or antivirus) is replacing Notion's certificate. Ask IT to trust it, or try another network ({text[:120]})")
-        return None, f"couldn't reach Notion ({text[:160]}). Check your internet connection or VPN, then try again"
+        return None, _reach_error("Notion", exc)
     if resp.status_code in (401, 403):
         return None, "Notion rejected that token (it may be expired, revoked, or copied incompletely)"
     if resp.status_code != 200:
         return None, f"Notion answered {resp.status_code}"
     try:
-        user_data = resp.json()
-        workspace_id = str(user_data.get("bot", {}).get("owner", {}).get("workspace", "") or "")
-        if not workspace_id:
-            return None, "This token isn't from a bot; only bot tokens can be used with LocalForge"
+        data = resp.json()
     except ValueError:
         return None, "Notion's answer couldn't be read"
-    return workspace_id or None, "" if workspace_id else "Notion didn't provide a workspace ID"
+    if data.get("type") != "bot":
+        return None, "that isn't an integration's token; create an internal integration and copy its secret"
+    bot = data.get("bot") or {}
+    name = str(bot.get("workspace_name") or data.get("name") or "your workspace")
+    return name, ""
 
 
 def connect_notion(token: str) -> tuple[bool, str]:
     token = clean_token(token)
-    if not re.fullmatch(r"secret_[A-Za-z0-9]{40}", token):
-        return False, "That doesn't look like a Notion bot token. Copy the whole token from your Notion workspace settings."
-    workspace_id, why = verify_notion(token)
-    if not workspace_id:
+    if not re.fullmatch(r"(ntn_|secret_)[A-Za-z0-9]{20,}", token):
+        return False, "That doesn't look like a Notion integration secret (it starts with ntn_ or secret_)."
+    workspace, why = verify_notion(token)
+    if not workspace:
         return False, f"Not saved: {why}."
-    config.save({NOTION_TOKEN_ENV: token, "LOCALFORGE_NOTION_WORKSPACE_ID": workspace_id})
-    return True, f"Connected to Notion workspace {workspace_id}."
+    config.save({NOTION_TOKEN_ENV: token, "LOCALFORGE_NOTION_WORKSPACE": workspace})
+    return True, f"Connected to Notion ({workspace}). Share the pages LocalForge may read with the integration in Notion."
 
 
 def disconnect_notion() -> None:
-    config.save({NOTION_TOKEN_ENV: "", "LOCALFORGE_NOTION_WORKSPACE_ID": ""})
+    config.save({NOTION_TOKEN_ENV: "", "LOCALFORGE_NOTION_WORKSPACE": ""})
 
-
-# --- the Slack account --------------------------------------------------------------------------
 
 def slack_token() -> str:
     return os.environ.get(SLACK_TOKEN_ENV, "").strip()
 
 
 def verify_slack(token: str, timeout: float = 15.0) -> tuple[str | None, str]:
-    """(team_id, "") when Slack accepts the token, else (None, why). Uses httpx."""
+    """(team name, "") when Slack accepts the token, else (None, why)."""
     import httpx
 
     try:
-        resp = httpx.get(
-            "https://slack.com/api/auth.test",
-            headers={"Authorization": f"Bearer {token}", "User-Agent": "localforge"},
-            timeout=timeout,
-            verify=tls_verify(),
-        )
+        resp = httpx.post("https://slack.com/api/auth.test", headers={"Authorization": f"Bearer {token}", "User-Agent": "localforge"},
+                          timeout=timeout, verify=tls_verify())
     except httpx.HTTPError as exc:
-        text = str(exc)
-        if "CERTIFICATE_VERIFY_FAILED" in text or "certificate" in text.lower():
-            return None, ("couldn't make a trusted connection to Slack: something on this network (a company proxy, "
-                          f"VPN or antivirus) is replacing Slack's certificate. Ask IT to trust it, or try another network ({text[:120]})")
-        return None, f"couldn't reach Slack ({text[:160]}). Check your internet connection or VPN, then try again"
-    if resp.status_code in (401, 403):
-        return None, "Slack rejected that token (it may be expired, revoked, or copied incompletely)"
+        return None, _reach_error("Slack", exc)
     if resp.status_code != 200:
         return None, f"Slack answered {resp.status_code}"
     try:
         data = resp.json()
-        if not data.get("ok"):
-            return None, "Slack's API returned an error: " + str(data.get("error", "unknown"))
-        team_id = str(data.get("team_id") or "")
     except ValueError:
         return None, "Slack's answer couldn't be read"
-    return team_id or None, "" if team_id else "Slack didn't provide a team ID"
+    if not data.get("ok"):
+        error = str(data.get("error", "unknown"))
+        return None, {"invalid_auth": "Slack rejected that token", "token_revoked": "that token was revoked",
+                      "account_inactive": "that app or account is inactive"}.get(error, f"Slack said {error}")
+    return str(data.get("team") or data.get("team_id") or "your workspace"), ""
 
 
 def connect_slack(token: str) -> tuple[bool, str]:
     token = clean_token(token)
-    if not re.fullmatch(r"xoxb-[A-Za-z0-9]{32}", token):
-        return False, "That doesn't look like a Slack bot token. Copy the whole token from your Slack app settings."
-    team_id, why = verify_slack(token)
-    if not team_id:
+    if not re.fullmatch(r"xox[bp]-[A-Za-z0-9-]{20,}", token):
+        return False, "That doesn't look like a Slack token (a bot token starts with xoxb-)."
+    team, why = verify_slack(token)
+    if not team:
         return False, f"Not saved: {why}."
-    config.save({SLACK_TOKEN_ENV: token, "LOCALFORGE_SLACK_TEAM_ID": team_id})
-    return True, f"Connected to Slack workspace {team_id}."
+    config.save({SLACK_TOKEN_ENV: token, "LOCALFORGE_SLACK_TEAM": team})
+    return True, f"Connected to Slack ({team})."
 
 
 def disconnect_slack() -> None:
-    config.save({SLACK_TOKEN_ENV: "", "LOCALFORGE_SLACK_TEAM_ID": ""})
+    config.save({SLACK_TOKEN_ENV: "", "LOCALFORGE_SLACK_TEAM": ""})
 
-
-# --- the WordPress account --------------------------------------------------------------------------
 
 def wordpress_token() -> str:
     return os.environ.get(WORDPRESS_TOKEN_ENV, "").strip()
 
 
+def _wordpress_auth(token: str) -> str:
+    """WordPress's own Application Passwords are "username:password" (Basic auth); anything else is
+    sent as a bearer token (sites with a token plugin)."""
+    if ":" in token:
+        user, _, password = token.partition(":")
+        return "Basic " + base64.b64encode(f"{user.strip()}:{password.strip()}".encode()).decode()
+    return f"Bearer {token}"
+
+
 def verify_wordpress(token: str, url: str, timeout: float = 15.0) -> tuple[str | None, str]:
-    """(site_id, "") when WordPress accepts the token and URL, else (None, why). Uses httpx."""
+    """(user name, "") when the site accepts the credentials, else (None, why)."""
     import httpx
 
     try:
-        resp = httpx.get(
-            f"{url}/wp-json/wp/v2/users/me",
-            headers={"Authorization": f"Bearer {token}", "User-Agent": "localforge"},
-            timeout=timeout,
-            verify=tls_verify(),
-        )
+        resp = httpx.get(f"{url.rstrip('/')}/wp-json/wp/v2/users/me", headers={"Authorization": _wordpress_auth(token), "User-Agent": "localforge"},
+                         timeout=timeout, verify=tls_verify(), follow_redirects=False)
     except httpx.HTTPError as exc:
-        text = str(exc)
-        if "CERTIFICATE_VERIFY_FAILED" in text or "certificate" in text.lower():
-            return None, ("couldn't make a trusted connection to WordPress: something on this network (a company proxy, "
-                          f"VPN or antivirus) is replacing WordPress's certificate. Ask IT to trust it, or try another network ({text[:120]})")
-        return None, f"couldn't reach WordPress ({text[:160]}). Check your internet connection or VPN, then try again"
+        return None, _reach_error("WordPress", exc)
     if resp.status_code in (401, 403):
-        return None, "WordPress rejected that token (it may be expired, revoked, or copied incompletely)"
+        return None, "the site rejected those credentials (check the username and the application password)"
+    if resp.status_code == 404:
+        return None, "that address has no WordPress REST API (check the site address)"
     if resp.status_code != 200:
-        return None, f"WordPress answered {resp.status_code}"
+        return None, f"the site answered {resp.status_code}"
     try:
         data = resp.json()
-        site_id = str(data.get("id") or "")
     except ValueError:
-        return None, "WordPress's answer couldn't be read"
-    return site_id or None, "" if site_id else "WordPress didn't provide a site ID"
+        return None, "the site's answer couldn't be read (is it a WordPress site?)"
+    return str(data.get("name") or data.get("slug") or data.get("id") or "") or None, "" if data else "no user in the answer"
 
 
 def connect_wordpress(token: str, url: str) -> tuple[bool, str]:
-    token = clean_token(token)
-    if not re.fullmatch(r"[A-Za-z0-9]{32}", token):
-        return False, "That doesn't look like a WordPress token. Copy the whole token from your WordPress site."
-    # Verify the URL format
-    if not re.match(r"^https?://[^\s/$.?#].[^\s]*$", url):
-        return False, "That doesn't look like a valid WordPress URL. Please provide a full URL (e.g., https://example.com)."
-    
-    site_id, why = verify_wordpress(token, url)
-    if not site_id:
+    token = " ".join((token or "").split()) if ":" in (token or "") else clean_token(token)
+    url = (url or "").strip().rstrip("/")
+    if not token:
+        return False, "Paste your username and application password as username:password."
+    if not re.fullmatch(r"https://[^\s/$.?#][^\s]*|http://(localhost|127\.0\.0\.1)(:\d+)?(/[^\s]*)?", url):
+        return False, "Give the site's full address starting with https:// (e.g. https://example.com)."
+    user, why = verify_wordpress(token, url)
+    if not user:
         return False, f"Not saved: {why}."
-    config.save({WORDPRESS_TOKEN_ENV: token, "LOCALFORGE_WORDPRESS_SITE_ID": site_id, "LOCALFORGE_WORDPRESS_URL": url})
-    return True, f"Connected to WordPress site {site_id} at {url}."
+    config.save({WORDPRESS_TOKEN_ENV: token, "LOCALFORGE_WORDPRESS_USER": user, "LOCALFORGE_WORDPRESS_URL": url})
+    return True, f"Connected to {url} as {user}."
 
 
 def disconnect_wordpress() -> None:
-    config.save({WORDPRESS_TOKEN_ENV: "", "LOCALFORGE_WORDPRESS_SITE_ID": "", "LOCALFORGE_WORDPRESS_URL": ""})
+    config.save({WORDPRESS_TOKEN_ENV: "", "LOCALFORGE_WORDPRESS_USER": "", "LOCALFORGE_WORDPRESS_URL": ""})
+
+
+# One place for every connector's account: (is connected, who/where, connect, disconnect).
+def account(connector: str) -> tuple[bool, str]:
+    if connector == "github":
+        return bool(github_token()), os.environ.get("LOCALFORGE_GITHUB_LOGIN", "")
+    if connector == "notion":
+        return bool(notion_token()), os.environ.get("LOCALFORGE_NOTION_WORKSPACE", "")
+    if connector == "slack":
+        return bool(slack_token()), os.environ.get("LOCALFORGE_SLACK_TEAM", "")
+    if connector == "wordpress":
+        site = os.environ.get("LOCALFORGE_WORDPRESS_URL", "")
+        user = os.environ.get("LOCALFORGE_WORDPRESS_USER", "")
+        return bool(wordpress_token()), f"{user} at {site}" if user and site else site
+    return False, ""
+
+
+def connect(connector: str, token: str, url: str = "") -> tuple[bool, str]:
+    if connector == "github":
+        return connect_github(token)
+    if connector == "notion":
+        return connect_notion(token)
+    if connector == "slack":
+        return connect_slack(token)
+    if connector == "wordpress":
+        return connect_wordpress(token, url)
+    return False, f"Unknown connector {connector!r}."
+
+
+def disconnect(connector: str) -> str:
+    name = next((c["name"] for c in CATALOG if c["id"] == connector), connector)
+    {"github": disconnect_github, "notion": disconnect_notion, "slack": disconnect_slack,
+     "wordpress": disconnect_wordpress}.get(connector, lambda: None)()
+    return f"Disconnected from {name}. The token was removed from LocalForge (revoke it at {name} too if you no longer need it)."
 
 
 # --- git -----------------------------------------------------------------------------------------
@@ -429,13 +462,109 @@ def git_status(root: Path) -> dict:
         return {"is_repo": False, "error": "git isn't available"}
 
 
+_git_check_cache: dict | None = None
+
+
+def git_check(refresh: bool = False) -> dict:
+    """Is a working `git` installed? {"ok", "version", "why", "install"}. On a Mac without Apple's
+    command-line tools, /usr/bin/git exists but only prints "xcrun: error: invalid active developer
+    path", so every git step failed and looked like "not a repository" -- a likely cause of
+    "the push connector doesn't work even with the token"."""
+    global _git_check_cache
+    if _git_check_cache is not None and not refresh:
+        return _git_check_cache
+    import shutil
+    import sys
+
+    how = ("Install Apple's command-line tools (LocalForge can open the installer)" if sys.platform == "darwin" else
+           "Install Git for Windows from https://git-scm.com/download/win" if os.name == "nt" else
+           "Install git with your package manager (e.g. sudo apt install git)")
+    path = shutil.which("git")
+    if not path:
+        result = {"ok": False, "version": "", "why": "git isn't installed on this computer.", "install": how}
+    else:
+        try:
+            proc = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=20, stdin=subprocess.DEVNULL)
+            out = (proc.stdout + proc.stderr).strip()
+        except (OSError, subprocess.SubprocessError) as exc:
+            proc, out = None, str(exc)
+        if proc is not None and proc.returncode == 0 and out.startswith("git version"):
+            result = {"ok": True, "version": out.split()[-1] if out.split() else "", "why": "", "install": ""}
+        elif "xcrun" in out or "developer" in out.lower():
+            result = {"ok": False, "version": "", "why": "git needs Apple's command-line developer tools, which aren't installed.", "install": how}
+        else:
+            result = {"ok": False, "version": "", "why": f"git didn't run: {out[:200]}", "install": how}
+    _git_check_cache = result
+    return result
+
+
+def install_git() -> tuple[bool, str]:
+    """Start installing git where the system can: on a Mac, Apple's own installer for the command-line
+    tools (its dialog asks the user; nothing is downloaded by LocalForge). Elsewhere, say how."""
+    import sys
+
+    if git_check(refresh=True)["ok"]:
+        return True, "git is already installed."
+    if sys.platform == "darwin":
+        try:
+            subprocess.Popen(["xcode-select", "--install"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as exc:
+            return False, f"Couldn't open Apple's installer ({exc}). Run `xcode-select --install` in Terminal."
+        return True, ("Apple's installer for the command-line tools (which include git) is opening: click Install, then "
+                      "come back and press Check again. It takes a few minutes.")
+    if os.name == "nt":
+        return False, "Download and run Git for Windows from https://git-scm.com/download/win, then press Check again."
+    return False, "Install git with your package manager (for example `sudo apt install git`), then press Check again."
+
+
+BRANCH_NAME = re.compile(r"^(?!/|.*(\.\.|//|@\{|\\))[A-Za-z0-9._/-]{1,100}(?<![./])$")
+
+
+def suggest_branch(text: str = "") -> str:
+    """A branch name from what the work is about: "localforge/add-login-page"."""
+    words = re.findall(r"[a-z0-9]+", (text or "").lower())
+    stop = {"the", "a", "an", "to", "for", "and", "of", "on", "in", "with", "please", "can", "you", "i", "want", "lets", "let", "us"}
+    slug = "-".join([w for w in words if w not in stop][:5]) or time.strftime("work-%Y%m%d")
+    return f"localforge/{slug}"[:60].rstrip("-/")
+
+
+def start_branch(root: Path, name: str) -> tuple[bool, str]:
+    """Create a branch from where this folder is now and switch to it (or switch to it if it already
+    exists), so the work happens off main. Changes not committed yet come along."""
+    name = (name or "").strip()
+    if not BRANCH_NAME.match(name) or name.endswith(".lock"):
+        return False, "That isn't a valid branch name (letters, numbers, - _ . / only)."
+    check = git_check()
+    if not check["ok"]:
+        return False, f"{check['why']} {check['install']}."
+    status = git_status(root)
+    if not status.get("is_repo"):
+        return False, "This folder isn't a git repository yet: link it to GitHub (or create one) first."
+    if status.get("branch") == name:
+        return True, f"Already working on `{name}`."
+    exists = _git(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}").returncode == 0
+    has_commit = _git(root, "rev-parse", "--verify", "--quiet", "HEAD").returncode == 0
+    if exists:
+        done = _git(root, "checkout", name)
+    elif has_commit:
+        done = _git(root, "checkout", "-b", name)
+    else:
+        done = _git(root, "checkout", "--orphan", name)  # a brand-new repository: nothing to branch from yet
+    if done.returncode != 0:
+        return False, f"Couldn't switch to `{name}`: {_clean(done.stderr or done.stdout)}"
+    return True, (f"Switched to `{name}`." if exists else f"Created branch `{name}` and switched to it. "
+                  "Work here, then Review & push sends it to GitHub as its own branch (main isn't touched).")
+
+
 def _problem(root: Path, status: dict) -> str:
     if not github_token():
         return "GitHub isn't connected. Open Connectors and connect it first."
+    if not (check := git_check())["ok"]:
+        return f"{check['why']} {check['install']}, then try again."
     if not status.get("is_repo"):
-        return "This folder isn't a git repository yet. Run `git init` and add a GitHub remote (`git remote add origin <url>`), then try again."
+        return "This folder isn't linked to GitHub yet: in Connectors, link it to an existing repository or create a new one."
     if not status.get("remote"):
-        return "This repository has no `origin` remote. Add your GitHub repository with `git remote add origin <url>`, then try again."
+        return "This repository isn't linked to GitHub yet: in Connectors, link it to an existing repository or create a new one."
     if not status.get("on_github"):
         return f"`origin` isn't a GitHub repository ({status['remote']}), so the GitHub connector can't push to it."
     if (status.get("branch") or "HEAD") == "HEAD":
@@ -798,17 +927,18 @@ def pull(root: Path, merge: bool = False) -> dict:
 
 
 def summary(root: Path) -> list[dict]:
-    """Every connector with its account and per-project state, for the app."""
+    """Every connector with its own account and per-project state, for the app."""
     settings = project_settings(root)
-    token = github_token()
     out = []
     for item in CATALOG:
         entry = settings.get(item["id"]) or {}
-        row = {**item, "connected": bool(token), "account": os.environ.get("LOCALFORGE_GITHUB_LOGIN", "") if token else "",
-               "enabled": bool(entry.get("enabled")), "auto_upload": bool(entry.get("enabled") and entry.get("auto_upload")),
-               "token_page": TOKEN_PAGE, "suggested_name": suggested_repo_name(root)}
-        # the status (and so the branch, shown in the top bar) whether or not the connector is on here
-        row["status"] = git_status(root)
+        connected, who = account(item["id"])
+        row = {**item, "connected": connected, "account": who if connected else "",
+               "enabled": bool(entry.get("enabled")), "auto_upload": bool(entry.get("enabled") and entry.get("auto_upload"))}
+        if item["id"] == "github":
+            # the status (and so the branch, shown in the top bar) whether or not the connector is on here
+            row.update(token_page=TOKEN_PAGE, suggested_name=suggested_repo_name(root), status=git_status(root),
+                       git=git_check())
         out.append(row)
     return out
 

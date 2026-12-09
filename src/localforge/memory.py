@@ -59,7 +59,7 @@ Merge the existing memory and the new conversation below into ONE updated memory
 ## Decisions and constraints
 ## Files and commands (paths created or changed, commands run and their results)
 ## Current state
-## Open items (only what is still to do)
+## Open items (only what is still to do for the user's project: features, fixes and decisions -- not the assistant's own process such as "confirm understanding", "get approval" or single commands to run)
 ## Completed items (open items the conversation shows are now done: move them here, keep each to one line)
 Keep exact names, paths, versions, commands, errors and user preferences. Drop small talk and anything superseded.
 Stay under 400 words. Output only the memory.

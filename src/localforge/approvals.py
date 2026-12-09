@@ -30,7 +30,7 @@ SMART_ENV = "LOCALFORGE_SMART_APPROVE"  # "on" (default): read-only by rules; "m
 # Pieces that only read. Matched against each part of a compound command (split on && || ; |).
 _READ_ONLY = re.compile(
     r"""^(
-        (ls|ll|pwd|cat|head|tail|wc|file|stat|du|df|tree|which|where|whoami|uname|date|env|printenv|echo|true|false
+        (ls|ll|pwd|cat|head|tail|wc|file|stat|du|df|tree|which|where|whoami|uname|date|echo|true|false
          |grep|rg|ag|sort|uniq|cut|diff|cmp|basename|dirname|realpath|readlink|nl|column|less|more|jq|yq)\b
       | find\b(?!.*\s-(delete|exec|execdir|ok|fprint|fls)\b)
       | git\s+(status|log|diff|show|branch(\s+(-a|-r|-v|-vv|--list|--show-current|--all|--remotes))*\s*$|remote(\s+(-v|show\s+\S+|get-url\s+\S+))?\s*$
@@ -53,6 +53,13 @@ _DANGER = re.compile(
     r"|\bsed\s+(-\w*i|--in-place)|\bperl\s+-\w*i|>|`|\$\(|\|\s*(sh|bash|zsh|python3?|node|perl|ruby)\b",
     re.IGNORECASE,
 )
+# Reading outside the project, a variable, or anything that looks like a secret is never automatic:
+# the output goes to a model (often a paid one), and API keys live in ~/.config/localforge/config.env.
+_PRIVATE = re.compile(
+    r"\$|(^|[\s=])~|(^|\s)/|\.\.|\b(env|printenv|set|export|declare|history)\b|\.env\b|config\.env|\.ssh|id_rsa|id_ed25519|"
+    r"credential|secret|token|password|\.pem\b|\.key\b|\.netrc|\.aws|\.npmrc|\.pypirc|keychain|\.localforge",
+    re.IGNORECASE,
+)
 _SAFE_REDIRECT = re.compile(r"\s*(2>&1|[12]?>\s*/dev/null|&>\s*/dev/null)")
 
 
@@ -73,6 +80,8 @@ def dangerous(command: str) -> bool:
 def read_only(command: str) -> bool:
     """True only when every piece of the command just reads (rules only)."""
     if not command or not command.strip() or "\n" in command.strip() or dangerous(command):
+        return False
+    if _PRIVATE.search(_SAFE_REDIRECT.sub(" ", command)):
         return False
     try:
         shlex.split(command)  # unbalanced quotes: don't guess

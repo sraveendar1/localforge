@@ -64,7 +64,7 @@ def test_recommendations_covers_every_modality():
     hw = _big_gpu()
     recs = recommendations(hw, CATALOG)
     assert recs["coding"].name == "big-coder"
-    assert recs["docs"].name == "big-coder"  # the coder is at least as good: one model does both
+    assert recs["docs"].name == "only-docs"  # each role keeps its own model when they fit together
 
 
 def test_recommendations_never_includes_internal_modalities():

@@ -1018,12 +1018,16 @@ class StdioServer:
             self._notes.clear()
         for note in notes:
             self.emit("note_delivered", note=note)
+        if notes and getattr(self, "_build_notes", None) is not None:
+            self._build_notes.extend(notes)  # a step-by-step build passes them on to every later step
         return notes
 
     def _run_turn(self, text: str, image: dict | None = None) -> None:
         with self._notes_lock:
             notes = self._notes.copy()
             self._notes.clear()
+        for note in notes:
+            self.emit("note_delivered", note=note)  # handed to this task instead
         if notes:
             text = "\n".join([NOTE_PREFIX + note for note in notes]) + "\n" + text
         workspace = Workspace(self.root, approver=self.approve, scratch=self.scratch_root)
@@ -1403,9 +1407,15 @@ class StdioServer:
             elif state == "failed":
                 self.emit("system_text", text=f"✕ Step {step.number} didn't work: {text}")
 
+        self._build_notes = []
+
         def run_step(step, task_text, parallel) -> RunResult:
             if self._cancel.is_set():
                 raise Cancelled("Stopped.")
+            self._poll_notes()  # notes sent between steps; each step starts a fresh conversation
+            if self._build_notes:
+                task_text += ("\n\nThe user said this while the build was running; follow it wherever it applies "
+                              "to this step:\n" + "\n".join(f"- {n}" for n in self._build_notes))
             result = self._side_run(task_text, workspace, parallel)
             _add_stats(total, getattr(result, "stats", None))
             return result
@@ -1413,7 +1423,9 @@ class StdioServer:
         try:
             results, left = stepwise.run_plan(plan, run_step, show, is_cancel=lambda e: isinstance(e, Cancelled),
                                               start_at=start_at, done=done)
+            self._build_notes = None
         except BaseException as exc:
+            self._build_notes = None
             if not getattr(exc, "stats", None):
                 try:
                     exc.stats = total
@@ -1571,6 +1583,8 @@ class StdioServer:
                     self.handle_stream_command(arg)
                 elif cmd == "/plan":
                     self.handle_plan_command(arg)
+                elif cmd == "/branch":
+                    threading.Thread(target=self._start_branch, args=(arg.strip(),), daemon=True).start()
                 elif cmd == "/godmode":
                     self.handle_godmode_command(arg)
                 elif cmd in ("/push", "/commit"):
@@ -1691,13 +1705,22 @@ class StdioServer:
         elif message_type == "connectors_request":
             threading.Thread(target=self._emit_connectors, daemon=True).start()
         elif message_type == "connector_connect":
-            threading.Thread(target=self._connector_connect, args=(str(message.get("id", "")), str(message.get("token", ""))), daemon=True).start()
+            threading.Thread(target=self._connector_connect, args=(str(message.get("id", "")), str(message.get("token", "")),
+                                                                   str(message.get("url", ""))), daemon=True).start()
         elif message_type == "connector_disconnect":
             from localforge import connectors
-            if message.get("id") == "github":
-                connectors.disconnect_github()
-                self.emit("connector_result", id="github", ok=True, message="Disconnected from GitHub. The token was removed from LocalForge (revoke it on GitHub too if you no longer need it).")
+            cid = str(message.get("id", ""))
+            if cid in {c["id"] for c in connectors.CATALOG}:
+                self.emit("connector_result", id=cid, ok=True, message=connectors.disconnect(cid))
             threading.Thread(target=self._emit_connectors, daemon=True).start()
+        elif message_type == "connector_branch":
+            threading.Thread(target=self._start_branch, args=(str(message.get("name", "")),), daemon=True).start()
+        elif message_type == "git_recheck":
+            from localforge import connectors
+            connectors.git_check(refresh=True)
+            threading.Thread(target=self._emit_connectors, daemon=True).start()
+        elif message_type == "install_git":
+            threading.Thread(target=self._install_git, daemon=True).start()
         elif message_type == "connector_set":
             from localforge import connectors
             cid = str(message.get("id", ""))
@@ -2150,13 +2173,24 @@ class StdioServer:
         except Exception as exc:  # a panel refresh must never take the backend down
             self.emit("connectors", items=[], error=str(exc)[:200])
 
-    def _connector_connect(self, connector: str, token: str) -> None:
+    def _connector_connect(self, connector: str, token: str, url: str = "") -> None:
         from localforge import connectors
-        if connector != "github":
-            ok, message = False, f"Unknown connector {connector!r}."
-        else:
-            ok, message = connectors.connect_github(token)
+        ok, message = connectors.connect(connector, token, url)
         self.emit("connector_result", id=connector, ok=ok, message=message)
+        self._emit_connectors()
+
+    def _start_branch(self, name: str) -> None:
+        """Work on a branch: after linking or creating a repository, or with /branch <name>."""
+        from localforge import connectors
+        if self.busy:
+            return self._push_said(False, "A task is still changing files. Start the branch when it has finished.")
+        ok, text = connectors.start_branch(self.root, name or connectors.suggest_branch(self._requests[-1] if getattr(self, "_requests", None) else ""))
+        self._push_said(ok, text, branch_started=ok)
+
+    def _install_git(self) -> None:
+        from localforge import connectors
+        ok, text = connectors.install_git()
+        self.emit("connector_result", id="github", ok=ok, message=text)
         self._emit_connectors()
 
     def _connector_upload(self, message: str, automatic: bool) -> None:
@@ -2183,7 +2217,7 @@ class StdioServer:
         if self.busy:
             return self._push_said(False, "A task is still changing files. Create the repository when it has finished.")
         ok, text = connectors.create_repo(self.root, name, private)
-        self._push_said(ok, text)
+        self._push_said(ok, text, branch_offer=connectors.suggest_branch() if ok else "")
         if ok:
             self._connector_upload("Initial commit", False)
 
@@ -2192,7 +2226,7 @@ class StdioServer:
         if self.busy:
             return self._push_said(False, "A task is still changing files. Link the repository when it has finished.")
         ok, text = _connectors().link_repo(self.root, repo)
-        self._push_said(ok, text)
+        self._push_said(ok, text, branch_offer=_connectors().suggest_branch() if ok else "")
         if ok:
             self.conversation.project_snapshot = ""  # the files changed: the next task looks again
             self.handle_memory_command("")
@@ -3049,6 +3083,7 @@ class StdioServer:
             {"name": "/compact", "description": "Compact the conversation history"},
             {"name": "/tell <note>", "description": "Append a note for the running task"},
             {"name": "/plan on|off", "description": "Propose a plan to approve before anything is built (on by default)"},
+            {"name": "/branch <name>", "description": "Create a branch (or switch to one) and work on it, so main isn't touched"},
             {"name": "/godmode on|off", "description": "Skip every permission prompt for this session (dangerous: deletes and pushes too)"},
         ]
         self.emit("command_help", commands=commands)

@@ -647,8 +647,16 @@ function App() {
         {expanded !== "left" && <RightPanel open={rightOpen} onToggle={toggleRight} layout={sideLayout("right")}>
           <Curtain title="Overall goal"><GoalPanel memory={chat.memory} onItem={(action, index) => send({ type: "memory_item", action, index })} onGoal={text => send({ type: "goal_set", text })} /></Curtain>
           <Curtain title="Plan"><TodoList todos={chat.todos} queued={chat.queue} /></Curtain>
-          <Curtain title={chat.queue.length ? `Queue (${chat.queue.length})` : "Queue"}>
+          <Curtain title={chat.queue.length + chat.pendingNotes.length ? `Queue (${chat.queue.length + chat.pendingNotes.length})` : "Queue"}>
             <div data-testid="queue-panel">
+              {chat.pendingNotes.length > 0 && (
+                <div className="mb-2" data-testid="pending-notes">
+                  <p className="text-[11px] uppercase tracking-wide text-mx-muted">For the running task (read before its next step)</p>
+                  <ul className="space-y-1 text-xs">
+                    {chat.pendingNotes.map((n, i) => <li key={i} className="break-words text-mx-mid">↳ {n}</li>)}
+                  </ul>
+                </div>
+              )}
               {chat.queue.length === 0 ? (
                 <p className="text-xs text-mx-muted italic">Nothing waiting. What you send while a task runs lines up here and starts when it finishes.</p>
               ) : (

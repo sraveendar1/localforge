@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from collections.abc import Callable
 from pathlib import Path
 
+from localforge import keyguard
 from localforge import brief, config, delegate_target, provider_check, spend, verify, web
 from localforge.cli_transport import _extract_json
 from localforge.workspace import Workspace, WorkspaceError
@@ -618,7 +619,7 @@ class Dispatcher:
                 picks[other] = None
         if picks.get("coding") is None:
             return entry
-        return share_text_model(picks, self.hardware, self.installed, planner=self._local_planner(), share_installed=True, also_loaded=tuple(pinned)).get(modality) or entry
+        return share_text_model(picks, self.hardware, self.installed, planner=self._local_planner(), share_installed=True, also_loaded=tuple(pinned), catalog=self.catalog).get(modality) or entry
 
     def _local_planner(self) -> ModelEntry | None:
         """The local orchestrator's catalog entry, when the planner is a local model this machine has."""
@@ -1103,7 +1104,7 @@ class Dispatcher:
         for raw in list(paths)[:MAX_CONTEXT_FILES]:
             try:
                 target = self.workspace.resolve(str(raw))
-                text = target.read_text(errors="replace")
+                text = keyguard.redact(target.read_text(errors="replace"))
             except (WorkspaceError, OSError) as exc:
                 blocks.append(f"\n[context file {raw} unavailable: {exc}]")
                 notes.append(f"context file {raw} was unavailable ({exc})")
@@ -1326,7 +1327,7 @@ class Dispatcher:
             else:
                 if self.workspace is None:
                     return f"{tool_name} needs a project folder, and none is open."
-                result = self._workspace_call(tool_name, args)
+                result = keyguard.redact(self._workspace_call(tool_name, args))  # no key ever reaches a model
         except (web.WebError, WorkspaceError) as exc:
             result = f"{tool_name} failed: {exc}"
         except KeyError as exc:

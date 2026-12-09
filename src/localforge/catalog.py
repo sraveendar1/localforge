@@ -278,15 +278,34 @@ def recommendations(
             result[modality] = best_match(modality, hardware, catalog, installed=installed)
         except NoFittingModelError:
             result[modality] = None
-    return share_text_model(result, hardware, installed)
+    return share_text_model(result, hardware, installed, catalog=catalog)
 
 
 TEXT_MODALITIES = ("coding", "docs", "general")
 
 
+def _role_options(modality: str, pick: ModelEntry, hw: HardwareProfile, fallback: ModelEntry,
+                  installed: set[str] | None, catalog: list[ModelEntry] | None) -> list[ModelEntry]:
+    """The models that may do `modality`: its own pick, plus smaller ones made for the role that are
+    comfortable to run and not much weaker than the model they'd otherwise share with (at most two
+    quality tiers below, never the weakest tier). At run time (`installed` given) only installed ones."""
+    try:
+        others = candidates(modality, hw, catalog)
+    except Exception:  # noqa: BLE001
+        others = []
+    floor = max(fallback.quality_tier - 2, 1)
+    options = [pick] + [
+        e for e in others
+        if e.name != pick.name and e.quality_tier >= floor and tokens_per_second(e, hw) >= MIN_TOKENS_PER_SECOND
+        and (installed is None or e.name in installed)
+    ]
+    return options
+
+
 def share_text_model(
     picks: dict[str, ModelEntry | None], hw: HardwareProfile, installed: set[str] | None = None,
     planner: ModelEntry | None = None, share_installed: bool = False, also_loaded: tuple = (),
+    catalog: list[ModelEntry] | None = None, downloads_ok: bool = False,
 ) -> dict[str, ModelEntry | None]:
     """The text models picked must fit in memory *together*, or every switch
     between coding, docs and general work unloads one model and loads another
@@ -321,6 +340,7 @@ def share_text_model(
         used += running_gb(coder)
         loaded.add(coder.name)
     fallback = planner or coder
+    open_roles: list[str] = []
     for modality in TEXT_MODALITIES:
         other = picks.get(modality)
         if modality == "coding" or other is None:
@@ -328,20 +348,39 @@ def share_text_model(
         if other.name in loaded:
             continue
         on_disk = installed is not None and other.name in installed
-        fallback_on_disk = installed is None or fallback.name in installed
-        may_share = not on_disk or (share_installed and fallback_on_disk)
-        # One model for every job when it's at least as good (asked for: "if a model can do all
-        # the jobs then that can also be considered"): fewer downloads, less memory, no swapping.
-        if may_share and fallback.quality_tier >= other.quality_tier:
-            shared[modality] = fallback
-            continue
-        if used + running_gb(other) <= budget:
-            used += running_gb(other)
-            loaded.add(other.name)
-            continue
-        if may_share:
-            shared[modality] = fallback
+        fallback_on_disk = installed is None or downloads_ok or fallback.name in installed
+        if not on_disk or (share_installed and fallback_on_disk):
+            open_roles.append(modality)
         else:
             used += running_gb(other)  # kept (no download), and it does take memory
             loaded.add(other.name)
+    if not open_roles:
+        return shared
+    # Each role gets a model made for it (asked for: "different models, the correct accurate model for
+    # each of the asks, with the memory sharing"), as long as the set fits in memory together. Picking
+    # role by role in order can't trade a smaller docs model for room for a general one, so the few
+    # combinations are compared: most roles with their own model, then the best quality, then roles
+    # keeping their first pick, then different models, then the least memory. A role that can't have
+    # its own model is done by the planner/coder, which is loaded anyway.
+    import itertools
+
+    # At run time only installed models may stand in (never a download); when planning what Automatic
+    # should download (downloads_ok), any model may, and installed ones win a tie.
+    run_installed = installed if share_installed and not downloads_ok else None
+    choices = [_role_options(m, picks[m], hw, fallback, run_installed, catalog) + [None] for m in open_roles]
+    best, best_score = None, None
+    for combo in itertools.product(*choices):
+        unique = {e.name: e for e in combo if e is not None and e.name not in loaded}
+        memory = sum(running_gb(e) for e in unique.values())
+        if used + memory > budget:
+            continue
+        own = [e for e in combo if e is not None]
+        score = (len(own), sum(e.quality_tier for e in own),
+                 sum(1 for e in own if installed is not None and e.name in installed),
+                 sum(1 for m, e in zip(open_roles, combo) if e is not None and e.name == picks[m].name),
+                 len({e.name for e in own}), -memory)
+        if best_score is None or score > best_score:
+            best, best_score = combo, score
+    for modality, choice in zip(open_roles, best or [None] * len(open_roles)):
+        shared[modality] = choice if choice is not None else fallback
     return shared

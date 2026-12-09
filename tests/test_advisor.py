@@ -26,7 +26,7 @@ def test_recommend_models_falls_back_to_best_quality_when_frontier_call_fails():
     )
     recs = recommend_models(hw, "claude-opus-5", CATALOG)
     assert recs["coding"].name == "big-coder"
-    assert recs["docs"].name == "big-coder"  # at least as good: one model does both
+    assert recs["docs"].name == "only-docs"  # each role keeps a model made for it when they fit together
 
 
 def test_recommend_models_never_returns_a_non_fitting_model():

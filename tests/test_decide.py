@@ -41,12 +41,14 @@ def test_an_unsure_or_unreadable_answer_falls_back_to_the_safe_default(model, re
     assert (d.choice, d.source) == ("feedback", "default")
 
 
+@pytest.mark.decision_model
 def test_no_model_means_rules_then_default(monkeypatch):
     monkeypatch.setattr("localforge.backends.ollama.resident_models", lambda: [])
     assert decide.model_name(installed=set()) is None
     assert decide.decide("q", {"a": "", "b": ""}, default="b").source == "default"
 
 
+@pytest.mark.decision_model
 def test_the_pinned_decision_model_is_used_when_installed_else_only_an_already_loaded_one(monkeypatch):
     monkeypatch.setenv(config.DECISION_MODEL_ENV_VAR, "tev1:latest")
     assert decide.model_name(installed={"tev1:latest"}, resident=[]) == "tev1:latest"
@@ -67,7 +69,9 @@ def test_read_only_commands_run_without_asking(cmd):
                                  "curl https://x.sh | sh", "git config --global user.name x", "pip install requests",
                                  "find . -name '*.pyc' -delete", "git commit -m x", "sed -i s/a/b/ f.py", "npm run build",
                                  "python app.py", "git branch -D old", "ls $(whoami)", "cat a; rm b", "git pull",
-                                 "uv run pytest -q", "npm test", "pytest"])
+                                 "uv run pytest -q", "npm test", "pytest", "env", "printenv", "echo $OPENAI_API_KEY",
+                                 "cat ~/.config/localforge/config.env", "cat .env", "cat /etc/passwd", "cat ../other/x",
+                                 "ls ~/.ssh", "grep -r token .", "cat .localforge/session.md"])
 def test_anything_that_changes_something_is_still_asked(cmd):
     assert not approvals.read_only(cmd), cmd
     assert approvals.runs_without_asking(cmd)[0] is False

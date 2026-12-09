@@ -70,10 +70,14 @@ def test_an_8gb_mac_gets_a_small_model():
     assert set(_picks(M1_8).values()) == {"qwen2.5-coder:3b"}
 
 
-def test_a_big_mac_gets_the_mixture_of_experts_coder_for_every_job():
-    # asked for: "if a model can do all the jobs then that can also be considered"
+def test_a_big_mac_gets_a_model_made_for_each_role_that_fits_beside_the_coder():
+    # asked for: "different models, the correct accurate model chosen for each of the asks, with the memory sharing"
+    from localforge.catalog import resident_capacity_gb, running_gb
+
     picks = _picks(M4_PRO_48)
-    assert set(picks[m] for m in ("coding", "docs", "general")) == {"qwen3-coder:30b"}
+    assert picks["coding"] == "qwen3-coder:30b" and picks["docs"] != "qwen3-coder:30b" and picks["general"] != "qwen3-coder:30b"
+    used = {e.name: running_gb(e) for e in load_catalog() if e.name in set(picks.values())}
+    assert sum(used.values()) <= resident_capacity_gb(M4_PRO_48)  # all of them stay loaded together
 
 
 def test_a_cpu_only_machine_gets_models_fast_enough_to_use():

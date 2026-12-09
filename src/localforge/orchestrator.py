@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 import litellm
 from litellm import completion
 
+from localforge import general_answer
 from localforge import brief, cli_transport, content_blocks, local_transport, memory, model_fit, task_summary
 from localforge.backends.ollama import OllamaBackend
 from localforge.hardware import HardwareProfile, detect_hardware
@@ -613,6 +614,15 @@ def run(
     messages = conversation.messages
 
     turn_start = len(messages) - 1  # index of this turn's user message
+    # A plain question goes to the local General model first; it declines when the planner is needed.
+    if image is None and (local := general_answer.answer(task, conversation, dispatcher)) is not None:
+        text, model, tokens = local
+        answer_text = f"{text}\n\n_Answered by {model}, your General model (local, free). Say “look into it” for a deeper answer._"
+        messages.append({"role": "assistant", "content": answer_text})
+        stats.local_tokens_generated += tokens
+        if hooks.on_tool is not None:
+            hooks.on_tool("answer", f"answered by {model} (General model)")
+        return RunResult(answer=answer_text, stats=stats)
     try:
         result = _loop(frontier_model, cli_provider, hooks, conversation, messages, tools, dispatcher, stats, on_delegate)
     except KeyboardInterrupt:

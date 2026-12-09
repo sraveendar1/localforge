@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import re
 import os
 import threading
 import time
@@ -337,6 +338,21 @@ def _is_repeating(text: str, window: int = 120, times: int = 4) -> bool:
 
 _trained_context: dict[str, int | None] = {}
 
+_THINKING = re.compile(r"<think(?:ing)?>.*?</think(?:ing)?>\s*", re.S | re.I)
+
+
+def strip_thinking(text: str) -> str:
+    """Reasoning models (DeepSeek-R1, Qwen3, Phi-4 reasoning...) put their thinking in <think>...</think>
+    before the answer. That must never end up in a written file or in the planner's JSON, so it's taken
+    off every reply. A reply cut off inside its thinking leaves nothing, which is handled like any
+    empty reply."""
+    if "<think" not in text[:200].lower():
+        return text
+    stripped = _THINKING.sub("", text, count=1)
+    if re.match(r"\s*<think", stripped, re.I):  # never closed: everything was thinking
+        return ""
+    return stripped.lstrip()
+
 
 class OllamaBackend:
     def __init__(self, base_url: str | None = None, timeout: float = 300.0):
@@ -442,7 +458,7 @@ class OllamaBackend:
                 # response -- used for usage metrics, not for the API call itself.
                 return {
                     "type": "text",
-                    "content": data["response"],
+                    "content": strip_thinking(data["response"]),
                     "tokens": data.get("eval_count", 0),
                     "truncated": data.get("done_reason") == "length",
                 }
@@ -492,4 +508,4 @@ class OllamaBackend:
                         tokens = event.get("eval_count", 0)
                         # "length": it hit num_predict and stopped mid-output
                         truncated = event.get("done_reason") == "length"
-        return {"type": "text", "content": "".join(parts), "tokens": tokens, "truncated": truncated}
+        return {"type": "text", "content": strip_thinking("".join(parts)), "tokens": tokens, "truncated": truncated}

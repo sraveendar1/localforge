@@ -175,4 +175,4 @@ def recommend_models(
             result[modality] = match
     # The deterministic fallback shares one text model on a small machine,
     # as catalog.recommendations() does; a frontier model's own picks are kept.
-    return share_text_model(result, hardware, installed) if fell_back else result
+    return share_text_model(result, hardware, installed, catalog=catalog) if fell_back else result

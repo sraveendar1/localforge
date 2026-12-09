@@ -59,9 +59,9 @@ def test_upload_explains_what_is_missing(tmp_path, monkeypatch):
     monkeypatch.delenv(connectors.GITHUB_TOKEN_ENV, raising=False)
     assert "isn't connected" in connectors.upload(tmp_path, "x")[1]
     monkeypatch.setenv(connectors.GITHUB_TOKEN_ENV, "ghp_" + "x" * 36)
-    assert "isn't a git repository" in connectors.upload(tmp_path, "x")[1]
+    assert "isn't linked to GitHub yet" in connectors.upload(tmp_path, "x")[1]
     git(tmp_path, "init", "-q")
-    assert "no `origin`" in connectors.upload(tmp_path, "x")[1]
+    assert "isn't linked to GitHub yet" in connectors.upload(tmp_path, "x")[1]
     git(tmp_path, "remote", "add", "origin", "https://gitlab.com/me/x.git")
     assert "isn't a GitHub repository" in connectors.upload(tmp_path, "x")[1]
 

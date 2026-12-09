@@ -123,15 +123,17 @@ function LinkRepo({ repos, busy, disabled, send, onLink }: {
 
 // The Connectors dialog (opened from the top bar): connect an account once, then choose per project.
 export function ConnectorsDialog({ items, result, send, onClose, running, repos }: {
-  items: Connector[]; result: (Result & { needsMerge?: boolean }) | null; send: (o: object) => void; onClose: () => void; running: boolean;
+  items: Connector[]; result: (Result & { needsMerge?: boolean; branchOffer?: string; branchStarted?: boolean }) | null; send: (o: object) => void; onClose: () => void; running: boolean;
   repos?: { ok: boolean; repos: GithubRepo[]; message: string } | null;
 }) {
   const [linkMode, setLinkMode] = useState<"new" | "existing">("existing");
-  const [token, setToken] = useState("");
+  const [tokens, setTokens] = useState<Record<string, string>>({});
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const [branch, setBranch] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState("");
   useEffect(() => { send({ type: "connectors_request" }); /* eslint-disable-next-line */ }, []);
-  useEffect(() => { setBusy(""); if (result?.ok) setToken(""); }, [result?.n]);
+  useEffect(() => { setBusy(""); if (result?.ok) setTokens({}); if (result?.branchOffer) setBranch(result.branchOffer); }, [result?.n]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", key);
@@ -156,16 +158,56 @@ export function ConnectorsDialog({ items, result, send, onClose, running, repos 
 
             {!c.connected ? (
               <div className="mt-2 space-y-1.5">
-                <div className="text-xs text-mx-mid">1. <button type="button" className="text-mx-green underline" onClick={() => openLink(c.token_page)}>Create a token on GitHub</button> (tick <b>repo</b>), 2. paste it here:</div>
+                {c.id === "github" ? (
+                  <div className="text-xs text-mx-mid">1. <button type="button" className="text-mx-green underline" onClick={() => c.token_page && openLink(c.token_page)}>Create a token on GitHub</button> (tick <b>repo</b>), 2. paste it here:</div>
+                ) : (
+                  <div className="text-xs text-mx-mid">{c.token_page && <><button type="button" className="text-mx-green underline" onClick={() => openLink(c.token_page!)}>Get the credentials</button>, then paste </>}{c.token_hint}</div>
+                )}
+                {c.needs_url && (
+                  <input value={urls[c.id] ?? ""} onChange={e => setUrls({ ...urls, [c.id]: e.target.value })} placeholder="https://your-site.com" data-testid={`${c.id}-url`}
+                    className="w-full rounded-sm border border-mx-dim bg-mx-bg px-2 py-1 text-mx-bright" />
+                )}
                 <div className="flex gap-2">
-                  <input type="password" value={token} onChange={e => setToken(e.target.value)} placeholder="ghp_… or github_pat_…" data-testid="github-token"
+                  <input type="password" value={tokens[c.id] ?? ""} onChange={e => setTokens({ ...tokens, [c.id]: e.target.value })}
+                    placeholder={c.id === "github" ? "ghp_… or github_pat_…" : (c.token_hint ?? "token").split(" (")[0]} data-testid={`${c.id}-token`}
                     className="min-w-0 flex-1 rounded-sm border border-mx-dim bg-mx-bg px-2 py-1 text-mx-bright" />
-                  <button type="button" disabled={!token.trim() || !!busy} data-testid="github-connect" className={btn + "border-mx-green text-mx-green hover:text-mx-bright"}
-                    onClick={() => { setBusy("connect"); send({ type: "connector_connect", id: c.id, token }); }}>{busy === "connect" ? "Checking…" : "Connect"}</button>
+                  <button type="button" disabled={!(tokens[c.id] ?? "").trim() || (!!c.needs_url && !(urls[c.id] ?? "").trim()) || !!busy} data-testid={`${c.id}-connect`}
+                    className={btn + "border-mx-green text-mx-green hover:text-mx-bright"}
+                    onClick={() => { setBusy(`connect:${c.id}`); send({ type: "connector_connect", id: c.id, token: tokens[c.id], url: urls[c.id] ?? "" }); }}>{busy === `connect:${c.id}` ? "Checking…" : "Connect"}</button>
                 </div>
+              </div>
+            ) : c.id !== "github" ? (
+              <div className="mt-2 space-y-2">
+                <label className="flex items-center gap-2 text-mx-mid">
+                  <input type="checkbox" checked={c.enabled} data-testid={`${c.id}-enabled`} onChange={e => send({ type: "connector_set", id: c.id, enabled: e.target.checked })} />
+                  Use in this project
+                </label>
+                <p className="text-[11px] text-mx-muted">Connected and checked. Reading from {c.name} inside tasks is coming next; the account is saved and ready.</p>
+                <button type="button" className="text-xs text-mx-muted underline hover:text-mx-red" onClick={() => send({ type: "connector_disconnect", id: c.id })}>Disconnect {c.name}</button>
               </div>
             ) : (
               <div className="mt-2 space-y-2">
+                {c.git && !c.git.ok && (
+                  <div className="rounded-sm border border-mx-amber p-2 text-xs text-mx-amber" data-testid="git-missing">
+                    <div>{c.git.why} {c.git.install}.</div>
+                    <div className="mt-1 flex gap-2">
+                      <button type="button" data-testid="install-git" className={btn + "border-mx-amber text-mx-amber hover:text-mx-bright"} onClick={() => send({ type: "install_git" })}>Install git</button>
+                      <button type="button" className={btn + "border-mx-dim text-mx-mid hover:text-mx-bright"} onClick={() => send({ type: "git_recheck" })}>Check again</button>
+                    </div>
+                  </div>
+                )}
+                {c.status?.is_repo && c.status?.remote && (
+                  <div className="space-y-1" data-testid="branch-step">
+                    <div className="text-xs text-mx-mid">{result?.branchOffer ? "Linked. Now start working on a branch of your own (main stays as it is):" : "Work on a branch:"}</div>
+                    <div className="flex gap-2">
+                      <input value={branch} onChange={e => setBranch(e.target.value)} placeholder={c.status.branch && c.status.branch !== "main" && c.status.branch !== "master" ? `on ${c.status.branch}` : "localforge/my-feature"} data-testid="branch-name"
+                        className="min-w-0 flex-1 rounded-sm border border-mx-dim bg-mx-bg px-2 py-1 text-mx-bright" />
+                      <button type="button" disabled={!branch.trim() || !!busy || running} data-testid="branch-start"
+                        className={btn + "border-mx-green text-mx-green hover:text-mx-bright"}
+                        onClick={() => { setBusy("branch"); send({ type: "connector_branch", name: branch.trim() }); }}>{busy === "branch" ? "Switching…" : "Create branch & start"}</button>
+                    </div>
+                  </div>
+                )}
                 {c.id === "github" && !(c.status?.is_repo && c.status?.remote) && !c.status?.error && (
                   <div className="space-y-2">
                     <div className="flex overflow-hidden rounded-sm border border-mx-dim text-xs" role="radiogroup" aria-label="Link to">

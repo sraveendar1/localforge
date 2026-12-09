@@ -65,14 +65,20 @@ def test_the_app_marks_the_recommended_planner_and_warns_on_writers(monkeypatch)
     assert tagged == ["qwen3-coder:30b"] and suggested[0]["name"] == "qwen3-coder:30b"
 
 
-def test_automatic_uses_one_model_for_everything_when_it_is_good_enough():
+def test_automatic_gives_each_role_its_own_model_and_they_fit_in_memory_together():
+    from localforge.catalog import load_catalog, resident_capacity_gb, running_gb
+
     plan = model_advice.automatic_plan(M4_MAX_64, {"gemma3:27b", "qwen3-coder:30b", "mistral-small3.2:24b"}, "ollama/qwen3-coder:30b")
-    assert {r["model"] for r in plan["roles"].values()} == {"qwen3-coder:30b"} and plan["downloads"] == []
+    names = {r["model"] for r in plan["roles"].values()}
+    assert len(names) == 3 and plan["roles"]["coding"]["model"] == "qwen3-coder:30b"
+    # the three installed big models (~61 GB) can't all stay loaded; the plan never overfills memory
+    sizes = {e.name: running_gb(e) for e in load_catalog() if e.name in names}  # a model listed under two roles counts once
+    assert sum(sizes.values()) <= resident_capacity_gb(M4_MAX_64)
 
 
 def test_automatic_downloads_the_good_model_when_none_is_installed():
     plan = model_advice.automatic_plan(M4_MAX_64, {"qwen2.5-coder:7b"}, "claude-sonnet-5-5")
-    assert plan["downloads"] == ["qwen3-coder:30b"] and plan["download_gb"] > 10
+    assert "qwen3-coder:30b" in plan["downloads"] and plan["download_gb"] > 10
 
 
 def test_an_installed_model_as_good_as_the_pick_saves_the_download():
@@ -87,5 +93,6 @@ def test_the_panels_show_what_automatic_really_runs(monkeypatch):
     monkeypatch.setattr(serve, "_installed_model_names", lambda *_: {"gemma3:27b", "qwen3-coder:30b", "mistral-small3.2:24b"})
     monkeypatch.setenv(config.FRONTIER_MODEL_ENV_VAR, "ollama/qwen3-coder:30b")
     snap = serve._advanced_model_snapshot()
-    assert snap["general"]["auto_model"] == "qwen3-coder:30b"  # not the installed gemma3:27b it used to say
-    assert "qwen3-coder:30b" in snap["docs"]["description"]
+    plan = model_advice.automatic_plan(M4_MAX_64, {"gemma3:27b", "qwen3-coder:30b", "mistral-small3.2:24b"}, "ollama/qwen3-coder:30b")
+    assert snap["general"]["auto_model"] == plan["roles"]["general"]["model"]  # the panel says what Automatic runs
+    assert plan["roles"]["docs"]["model"] in snap["docs"]["description"]

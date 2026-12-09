@@ -7,6 +7,8 @@ def pytest_configure(config):
     config.addinivalue_line("markers", "real_local_menu: use the real local-orchestrator menu builder")
     config.addinivalue_line("markers", "untrusted: start the test with no trusted folders")
     config.addinivalue_line("markers", "real_model_fit: use the real hardware/disk lookup for the fit check")
+    config.addinivalue_line("markers", "decision_model: let decide.py look for a real Decision model")
+    config.addinivalue_line("markers", "general_answers: let plain questions go to the General model")
 
 
 @pytest.fixture(autouse=True)
@@ -182,3 +184,18 @@ def _no_real_ollama(monkeypatch, tmp_path_factory):
     monkeypatch.setattr(ollama_install, "mac_app", lambda: (lambda a: a if _under_home(a) else None)(real_app()))
     real_which = _shutil.which
     monkeypatch.setattr(_shutil, "which", lambda name, *a, **k: None if name == "ollama" else real_which(name, *a, **k))
+
+
+@pytest.fixture(autouse=True)
+def _no_surprise_model_calls(request, monkeypatch):
+    """decide.py and general_answer.py call a local model when one is around. In tests a stand-in
+    Ollama server may be (from another test); a stray call there eats its scripted replies or holds the
+    shared model lock. Tests that exercise them opt in with a marker (or patch them directly)."""
+    from localforge import decide, general_answer
+
+    if not request.node.get_closest_marker("decision_model"):
+        monkeypatch.setattr(decide, "model_name", lambda *a, **k: None)
+    if request.node.get_closest_marker("general_answers"):
+        monkeypatch.delenv(general_answer.ENV, raising=False)
+    else:
+        monkeypatch.setenv(general_answer.ENV, "off")

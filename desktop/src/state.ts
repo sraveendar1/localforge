@@ -120,7 +120,8 @@ export type GitStatus = { is_repo: boolean; branch?: string; remote?: string; on
 export type GithubRepo = { full_name: string; private: boolean; default_branch: string; updated_at: string; description: string };
 export type Connector = {
   id: string; name: string; description: string; connected: boolean; account: string;
-  enabled: boolean; auto_upload: boolean; token_page: string; suggested_name?: string; status?: GitStatus;
+  enabled: boolean; auto_upload: boolean; token_page?: string; token_hint?: string; needs_url?: boolean;
+  suggested_name?: string; status?: GitStatus; git?: { ok: boolean; version: string; why: string; install: string };
 };
 
 export type ChatState = {
@@ -164,7 +165,7 @@ export type ChatState = {
   installedModels: { ok: boolean; message: string; models: InstalledModel[] } | null;
   deleteResult: { model: string; ok: boolean; message: string; n: number } | null;
   pushProposal: import("./PushReview").PushProposal | null;
-  connectorResult: { id: string; ok: boolean; message: string; n: number; needsMerge?: boolean } | null;
+  connectorResult: { id: string; ok: boolean; message: string; n: number; needsMerge?: boolean; branchOffer?: string; branchStarted?: boolean } | null;
   githubRepos: { ok: boolean; repos: GithubRepo[]; message: string } | null;  // provider whose sign-in expired ("" = fine)
   voiceTranscript: { id: number; ok: boolean; text: string; message: string } | null;
   pulls: { [model: string]: PullState };
@@ -181,6 +182,7 @@ export type ChatState = {
   memory: MemoryState;
   scratchFiles: ScratchFile[];
   queue: string[];  // New queue field
+  pendingNotes: string[];  // sent to the running task, not read by it yet
   planPending: boolean;  // a proposed plan is on screen waiting to be approved
   streamOutput: boolean;  // New ChatState field
   upgrade: UpgradeState;
@@ -261,6 +263,7 @@ export const initialState: ChatState = {
   memory: { facts: [], narrative: "", goal: "", progress: [] },
   scratchFiles: [],
   queue: [],  // Initialize queue to an empty array
+  pendingNotes: [],
   planPending: false,
   streamOutput: false,  // Initialize streamOutput to false
   decision: { model: "auto", installed: false, result: null },
@@ -559,7 +562,11 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
       return addSystemMessage(state, summaryText);
     }
     case "note_added":
-      return addSystemMessage(state, `Note queued for the running task: ${String(ev.note ?? "")}`);
+      return addSystemMessage({ ...state, pendingNotes: [...state.pendingNotes, String(ev.note ?? "")] }, `Note queued for the running task: ${String(ev.note ?? "")}`);
+    case "note_delivered": {
+      const i = state.pendingNotes.indexOf(String(ev.note ?? ""));
+      return i < 0 ? state : { ...state, pendingNotes: state.pendingNotes.filter((_, j) => j !== i) };
+    }
     case "why": {
       const lines = Array.isArray(ev.lines) ? ev.lines.map(String) : [String(ev.lines ?? "Nothing pending.")];
       return addSystemMessage(state, lines.length ? lines.join("\n") : "Nothing pending.");
@@ -710,7 +717,7 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
         unpushed: Array.isArray(ev.unpushed) ? ev.unpushed.map(String) : [], new_branch: !!ev.new_branch, message: String(ev.message ?? ""),
       } };
     case "connector_result":
-      return { ...state, connectorResult: { id: String(ev.id ?? ""), ok: !!ev.ok, message: String(ev.message ?? ""), n: (state.connectorResult?.n ?? 0) + 1, needsMerge: !!ev.needs_merge } };
+      return { ...state, connectorResult: { id: String(ev.id ?? ""), ok: !!ev.ok, message: String(ev.message ?? ""), n: (state.connectorResult?.n ?? 0) + 1, needsMerge: !!ev.needs_merge, branchOffer: String(ev.branch_offer ?? ""), branchStarted: !!ev.branch_started } };
     case "github_repos":
       return { ...state, githubRepos: { ok: !!ev.ok, repos: Array.isArray(ev.repos) ? ev.repos : [], message: String(ev.message ?? "") } };
     case "auto_setup": {

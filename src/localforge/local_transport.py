@@ -31,6 +31,7 @@ from localforge.backends.ollama import (
     MAX_NUM_CTX_ENV_VAR,  # noqa: F401 - re-exported: the documented setting lives with the orchestrator
     MIN_NUM_CTX,
     OLLAMA_BASE_URL,
+    strip_thinking,
     OllamaBackend,
     error_from,
     max_context,
@@ -286,7 +287,7 @@ def complete(frontier_model: str, messages: list[dict], tools: list[dict], on_te
         completion_tokens=int(data.get("eval_count") or 0),
     )
     return cli_transport.CLIResponse(
-        choices=[cli_transport._Choice(message=cli_transport.message_from_reply(raw))],
+        choices=[cli_transport._Choice(message=cli_transport.message_from_reply(strip_thinking(raw)))],
         usage=usage,
         local=True,
     )

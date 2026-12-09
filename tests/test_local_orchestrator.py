@@ -513,3 +513,12 @@ def test_an_empty_tool_calls_reply_is_an_empty_answer_not_a_result():
 
     assert message_from_reply('{"tool_calls": []}').content == ""
     assert message_from_reply('{"tool_calls": [], "final_answer": "all done"}').content == "all done"
+
+
+def test_a_reasoning_models_thinking_never_reaches_a_file_or_the_plan():
+    from localforge.backends.ollama import strip_thinking
+
+    assert strip_thinking("<think>Let me plan this...\nok</think>\n```python\nprint(1)\n```") == "```python\nprint(1)\n```"
+    assert strip_thinking('<think>hmm</think>{"final_answer": "done"}') == '{"final_answer": "done"}'
+    assert strip_thinking("<think>still thinking when it was cut off") == ""
+    assert strip_thinking("plain reply with <think> later") == "plain reply with <think> later"

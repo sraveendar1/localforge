@@ -20,6 +20,7 @@ export const SLASH_COMMANDS: { name: string; description: string }[] = [
   { name: "/compact", description: "Compact the conversation history" },
   { name: "/tell", description: "Append a note for the running task" },
   { name: "/plan", description: "Propose a plan to approve before building (on|off)" },
+  { name: "/branch", description: "Create a branch (or switch to one) and work on it" },
   { name: "/godmode", description: "Skip every permission prompt for this session (on|off, dangerous)" },
 ];
 

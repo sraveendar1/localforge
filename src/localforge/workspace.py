@@ -369,7 +369,7 @@ class Workspace:
         # cross-platform way) actually enforces it. Reported live: `git
         # push` from a delegated command hung indefinitely instead of
         # timing out.
-        from localforge import connectors  # lazy: connectors imports memory, which imports this module
+        from localforge import connectors, keyguard  # lazy: connectors imports memory, which imports this module
 
         if connectors.GIT_SETTINGS.search(command):
             raise WorkspaceError(
@@ -381,7 +381,7 @@ class Workspace:
         proc = subprocess.Popen(
             command,
             shell=True,
-            env={**os.environ, **connectors.git_env(self.root, command)},
+            env=keyguard.child_env(connectors.git_env(self.root, command)),  # no API keys in a model's command
             cwd=self.root,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -397,7 +397,7 @@ class Workspace:
             except subprocess.TimeoutExpired:
                 pass
             return f"Command timed out after {timeout}s: {command}"
-        output = connectors.scrub_secrets((stdout or "") + (("\n" + stderr) if stderr else ""))
+        output = keyguard.redact(connectors.scrub_secrets((stdout or "") + (("\n" + stderr) if stderr else "")))
         hint = connectors.failed_git_hint(self.root, command, output) if proc.returncode != 0 and connectors.GIT_NETWORK.search(command) else ""
         saved = self._save_full_output(command, proc.returncode, output)
         if saved:
