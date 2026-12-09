@@ -42,6 +42,8 @@ class StepResult:
     summary: str = ""
     error: str = ""
     attempts: int = 1
+    tried: list[str] = field(default_factory=list)  # what each failed attempt hit, oldest first
+    needs_user: str = ""  # set when the step can only go on with something the user has to do
 
 
 def parse(plan: str) -> list[Step]:
@@ -98,6 +100,30 @@ def step_task(plan: str, step: Step, done: list[StepResult], total: int, retry_e
     )
 
 
+MAX_RECOVERIES = 2  # diagnose-and-try-another-way rounds after the two ordinary attempts
+NEEDS_USER = "NEEDS_USER:"
+
+
+def recovery_task(plan: str, step: Step, done: list[StepResult], total: int, tried: list[str], round_no: int) -> str:
+    """The task for a step that already failed: find the cause, then reach the same result another way."""
+    finished = "\n".join(f"- Step {r.step.number} ({r.step.title}): {r.summary or 'done'}" for r in done) or "- nothing yet"
+    history = "\n".join(f"{i}. {t[:400]}" for i, t in enumerate(tried, 1))
+    return (
+        f"The user approved this plan:\n\n{plan.strip()}\n\n"
+        f"Already done:\n{finished}\n\n"
+        f"Step {step.number} of {total} ({step.title}) has not worked yet. What went wrong so far:\n{history}\n\n"
+        f"This is recovery round {round_no} of {MAX_RECOVERIES}. Do not repeat anything above. First find out WHY it "
+        "failed: look at the real situation with read-only tools (list_files, read_file, search, a status or "
+        "version command) and name the cause in one sentence. Then reach the same result a different way "
+        "(another command or tool, smaller pieces, a different approach to the same goal), do it, and check it. "
+        "Do not change git's global settings, credentials, or anything outside this project to work around it. "
+        f"If the cause is something only the user can fix (a missing login or token, a tool that isn't installed, a "
+        f"permission), start your final answer with {NEEDS_USER} and say exactly what they need to do. "
+        "Otherwise finish with final_answer: what was wrong, what you did instead, and how you checked it. "
+        "Do only this step."
+    )
+
+
 def _summary(answer: str) -> str:
     text = " ".join((answer or "").split())
     return text[:240] + ("…" if len(text) > 240 else "")
@@ -109,6 +135,9 @@ def check(step: Step, result) -> str | None:
     from, or a file the step names that was never written."""
     from localforge import task_summary
 
+    answer = (getattr(result, "answer", "") or "").strip()
+    if not answer or re.fullmatch(r'\{\s*"tool_calls"\s*:\s*\[\s*\]\s*\}', answer):
+        return "it gave no answer at all (an empty reply), so nothing is known to have happened"
     log = getattr(getattr(result, "stats", None), "log", None)
     if log is None:
         return None
@@ -116,11 +145,21 @@ def check(step: Step, result) -> str | None:
     bad = [p for p in summary.get("problems") or [] if not p.get("recovered") and not p.get("advisory")]
     if bad:
         return bad[-1].get("plain") or bad[-1].get("error") or "a step failed"
+    if _is_command_step(step) and not summary.get("commands") and not summary.get("files"):
+        return ("it says it's done but never ran anything: a step that names a command has to run it now "
+                "(earlier steps' results are not a reason to skip it)")
     written = {f.get("path", "").rsplit("/", 1)[-1] for f in summary.get("files") or []}
     named = {f.rsplit("/", 1)[-1] for f in step.files if not f.startswith(("http", "www."))}
     if named and summary.get("delegations") is not None and not (named & written) and not summary.get("commands"):
         return f"it finished without writing {', '.join(sorted(named))}"
     return None
+
+
+_COMMAND_STEP = re.compile(r"`[^`]+`|^\s*(cd|git|run|npm|pnpm|yarn|pip|uv|pytest|make|cargo|go|docker)\b", re.IGNORECASE)
+
+
+def _is_command_step(step: Step) -> bool:
+    return bool(_COMMAND_STEP.search(step.title or ""))
 
 
 def run_plan(
@@ -145,23 +184,35 @@ def run_plan(
 
     def attempt(step: Step, parallel: bool) -> StepResult:
         error = ""
-        for tries in (1, 2):
-            status(step, "in_progress", "")
+        tried: list[str] = []
+        total_rounds = 2 + MAX_RECOVERIES
+        for tries in range(1, total_rounds + 1):
+            status(step, "in_progress", "" if tries == 1 else (f"trying again ({tries} of {total_rounds})" if tries <= 2 else
+                                                              f"diagnosing and trying another way ({tries - 2} of {MAX_RECOVERIES})"))
+            task = (step_task(plan, step, done, total, error) if tries <= 2
+                    else recovery_task(plan, step, done, total, tried, tries - 2))
             try:
-                result = run_step(step, step_task(plan, step, done, total, error), parallel)
-            except BaseException as exc:  # noqa: BLE001 - reported per step, retried once
+                result = run_step(step, task, parallel)
+            except BaseException as exc:  # noqa: BLE001 - reported per step, then retried another way
                 if is_cancel(exc) or isinstance(exc, KeyboardInterrupt):
                     raise
                 error = str(exc) or type(exc).__name__
+                tried.append(error)
                 continue
+            answer = (getattr(result, "answer", "") or "").strip()
+            if tries > 2 and answer.startswith(NEEDS_USER):
+                ask = answer[len(NEEDS_USER):].strip()
+                status(step, "failed", ask)
+                return StepResult(step, False, error=ask, attempts=tries, tried=tried, needs_user=ask)
             if (why := check(step, result)) is not None:
                 error = why
+                tried.append(why)
                 continue
-            summary = _summary(getattr(result, "answer", ""))
+            summary = _summary(answer)
             status(step, "completed", summary)
-            return StepResult(step, True, summary, attempts=tries)
+            return StepResult(step, True, summary, attempts=tries, tried=tried)
         status(step, "failed", error)
-        return StepResult(step, False, error=error, attempts=2)
+        return StepResult(step, False, error=error, attempts=total_rounds, tried=tried)
 
     results: list[StepResult] = []
     groups = batches(steps, max_parallel)

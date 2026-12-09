@@ -294,3 +294,44 @@ def test_ctrl_c_in_a_session_keeps_the_session(monkeypatch):
         result = CliRunner().invoke(cli_module.app, ["run", "t", "-m", "gpt-5"])
     assert result.exit_code == 130 and "Stopped." in result.output
     assert cli_module._session_usage[-1][1].frontier_prompt_tokens == 5  # still counted in /usage
+
+
+class AlwaysFailing:
+    """Every step fails until it is told to take another way."""
+
+    def __init__(self):
+        self.catalog, self.local_tokens_generated, self.calls = [], 0, 0
+
+    def dispatch(self, name, args, on_delegate=None):
+        self.calls += 1
+        if "different" in args.get("instructions", ""):
+            return "wrote the file"
+        raise RuntimeError("fatal: could not read Username")
+
+
+def test_rounds_of_only_failures_make_the_model_diagnose_and_the_task_goes_on():
+    """Three failed rounds in a row (each a different call, so the per-call limit never trips) end with a
+    "step back and diagnose" message, the model then tries another way, and the original task finishes."""
+    fail = lambda i: _tool_reply("delegate_coding_task", f'{{"instructions": "write x attempt {i}", "path": "x.py"}}')
+    seen = []
+
+    def completion(**kw):
+        seen.append([m for m in kw["messages"] if m["role"] == "user"][-1]["content"] if kw.get("messages") else "")
+        return next(replies)
+
+    replies = iter([fail(1), fail(2), fail(3),
+                    _tool_reply("delegate_coding_task", '{"instructions": "do it a different way", "path": "x.py"}'),
+                    _final("done: wrote x.py another way")])
+    disp = AlwaysFailing()
+    conv = orch.Conversation()
+    with (
+        patch.object(orch, "completion", side_effect=completion),
+        patch.object(orch, "Dispatcher", lambda *a, **kw: disp),
+        patch.object(orch, "build_tool_schemas", return_value=[]),
+        patch.object(orch, "_installed_models", return_value=None),
+        patch.object(orch.litellm, "completion_cost", return_value=0.0),
+    ):
+        result = orch.run("build it", "gpt-5", hardware=_hw(), conversation=conv)
+    assert "another way" in result.answer
+    recovery = [m for m in conv.messages if m["role"] == "user" and str(m.get("content", "")).startswith(orch.RECOVERY_PREFIX)]
+    assert len(recovery) == 1 and "WHY" in recovery[0]["content"] and "original request" in recovery[0]["content"]

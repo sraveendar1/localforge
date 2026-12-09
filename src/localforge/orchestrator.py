@@ -212,6 +212,17 @@ def _collapse_old_tool_results(messages: list[dict], tool_message_indices: list[
 NOTE_PREFIX = "[Note from the user, added while you were working]: "
 STEPS_LEFT_PREFIX = "[localforge: step limit] "
 CHECKPOINT_PREFIX = "[localforge: checkpoint] "
+RECOVERY_PREFIX = "[localforge: recovery] "
+RECOVERY_AFTER_FAILED_ROUNDS = 3  # rounds in a row with only failures before the model is told to diagnose
+MAX_RECOVERIES = 3  # per task, so it can never loop on this
+RECOVERY_TEXT = (
+    "The last few steps all failed (recovery {n} of {of}). Stop retrying variations of the same thing. Find out WHY "
+    "with read-only tools (list_files, read_file, search, a status/version command) and name the cause in one sentence. "
+    "Then pick a genuinely different way to reach the same result, and once it works go straight back to the user's "
+    "original request and the plan. Don't change anything outside this project to work around it (git's global "
+    "settings, credentials, system configuration). If the cause is something only the user can fix (a missing login, "
+    "token, tool or permission), say exactly what they need to do as your final answer; don't keep trying."
+)
 COMPLETION_PREFIX = "[localforge: completion check] "
 # --- plan first -----------------------------------------------------------------
 #
@@ -256,6 +267,11 @@ LOCAL_PLANNER_NOTE = (
     "- If a tool result says something failed, change your approach; don't repeat the same call."
 )
 _PLAN_MARKER = re.compile(r"^\s*[#*\s]*proposed plan", re.I)
+MAX_EMPTY_REPLIES = 2
+EMPTY_NUDGE = (
+    "[localforge] Your last reply had no tool call and no answer, so nothing happened. Make the next tool call, or "
+    "give your final answer."
+)
 NUDGE = (
     "You said what you'll do but didn't call any tool, so nothing happened. "
     "Do it now with the tools, or if no action is needed, give your final answer."
@@ -810,6 +826,9 @@ def _loop(frontier_model, cli_provider, hooks, conversation, messages, tools, di
     orchestrator = {"model": frontier_model, "provider": cli_provider}
     done_calls: dict[tuple[str, str], str] = {}  # successful calls only
     failures: dict[tuple[str, str], int] = {}  # failed attempts per identical call
+    empty_replies = 0
+    fail_streak = 0  # rounds in a row where every step that ran failed
+    recoveries = 0  # how many times this task has been told to step back and diagnose
     last_error: dict[tuple[str, str], str] = {}
     explore_counts: dict[str, int] = {}  # "read_file:src/x.py" -> times explored since the last real change
     used_tools = nudged = False
@@ -838,6 +857,11 @@ def _loop(frontier_model, cli_provider, hooks, conversation, messages, tools, di
         messages.append(message.model_dump())
 
         if not message.tool_calls:
+            if not (message.content or "").strip() and empty_replies < MAX_EMPTY_REPLIES:
+                empty_replies += 1
+                messages.append({"role": "user", "content": EMPTY_NUDGE})
+                conversation.tool_indices.append(len(messages) - 1)
+                continue
             if not used_tools and not nudged and _PROMISE.search(message.content or ""):
                 # "Okay, I will create hello.py." with no tool call, then
                 # nothing -- small local orchestrators do this (seen live with
@@ -862,6 +886,8 @@ def _loop(frontier_model, cli_provider, hooks, conversation, messages, tools, di
             return RunResult(answer=message.content or "", stats=stats)
         used_tools = True
 
+        failed_before = sum(failures.values())
+        done_before = len(done_calls)
         for call in message.tool_calls:
             name = call.function.name
             key = (name, _canonical_args(call.function.arguments))
@@ -952,6 +978,17 @@ def _loop(frontier_model, cli_provider, hooks, conversation, messages, tools, di
             task.note(name, call_args if isinstance(call_args, dict) else {}, result, round_number)
 
         _collapse_old_tool_results(messages, conversation.tool_indices, _collapse_batch(frontier_model, cli_provider))
+
+        # Several rounds in a row where nothing worked: stop retrying variations and diagnose.
+        if sum(failures.values()) > failed_before and len(done_calls) == done_before:
+            fail_streak += 1
+        else:
+            fail_streak = 0
+        if fail_streak >= RECOVERY_AFTER_FAILED_ROUNDS and recoveries < MAX_RECOVERIES:
+            recoveries += 1
+            fail_streak = 0
+            messages.append({"role": "user", "content": RECOVERY_PREFIX + RECOVERY_TEXT.format(n=recoveries, of=MAX_RECOVERIES)})
+            conversation.tool_indices.append(len(messages) - 1)
 
         if gate and gate_hits >= PLAN_GATE_MAX_HITS:
             # The model keeps reaching for build tools; present what it has.

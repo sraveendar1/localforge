@@ -445,6 +445,10 @@ def message_from_reply(raw: str) -> _Message:
         message = _Message(content=None, tool_calls=calls or None)
         if not calls:
             message = _Message(content=raw, tool_calls=None)
+    elif "tool_calls" in decision and not decision.get("final_answer"):
+        # {"tool_calls": []} and nothing else: a small model that has nothing to do and no answer to give.
+        # That is an empty reply, not an answer worth showing (it used to be shown, and counted as "done").
+        message = _Message(content="", tool_calls=None)
     else:
         message = _Message(content=decision.get("final_answer") or raw, tool_calls=None)
 

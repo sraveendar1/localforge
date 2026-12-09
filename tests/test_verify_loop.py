@@ -141,4 +141,4 @@ def test_a_step_that_fails_shows_what_failed_and_how_to_carry_on(tmp_path):
             server._worker.join(30)
     card = _events(out, "attention")[-1]
     assert card["kind"] == "step_failed" and "out of memory" in card["output"]
-    assert {"label": "Retry step 1", "message": "continue"} in card["actions"]
+    assert {"label": "Continue at step 1", "message": "continue"} in card["actions"]

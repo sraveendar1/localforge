@@ -1385,14 +1385,23 @@ class StdioServer:
         else:
             lines.append(f"✕ {failed.step.number}. {failed.step.title} — {failed.error}")
             lines += [f"○ {s.number}. {s.title} (not started)" for s in left]
-            answer = (f"Stopped at step {failed.step.number} of {len(steps)}: it still failed after a second try. "
-                      "Nothing was built on top of it. Say \"continue\" to retry it, or tell me what to change.\n\n" + "\n".join(lines))
+            tried = "\n".join(f"{i}. {t[:300]}" for i, t in enumerate(failed.tried, 1))
+            if failed.needs_user:
+                head = f"Step {failed.step.number} of {len(steps)} needs something from you: {failed.needs_user}"
+                card = (f"“{failed.step.title}” can't go on until you do this: {failed.needs_user}\n"
+                        "Then press Continue and it picks up at this step; nothing after it was started.")
+            else:
+                head = (f"Stopped at step {failed.step.number} of {len(steps)}: it failed {failed.attempts} times, including "
+                        "rounds where it looked for the cause and tried a different way each time.")
+                card = (f"“{failed.step.title}” still failed after {failed.attempts} tries, including a diagnosis and a "
+                        "different approach each time (listed below). Nothing was built on top of it. Continue tries again "
+                        "from what was learned; or tell me what to do differently.")
+            answer = (head + " Say \"continue\" to pick up at it, or tell me what to change.\n\n"
+                      + ("What was tried:\n" + tried + "\n\n" if tried else "") + "\n".join(lines))
             self._stepwise_resume = (plan, failed.step.number, finished)
             self._attention("step_failed", f"Step {failed.step.number} of {len(steps)} couldn't be finished",
-                            f"“{failed.step.title}” failed twice, so the build stopped there; nothing was built on top of it. "
-                            "Continue retries that step, or tell me what to do differently.",
-                            failed.error,
-                            [{"label": f"Retry step {failed.step.number}", "message": "continue"},
+                            card, tried or failed.error,
+                            [{"label": f"Continue at step {failed.step.number}", "message": "continue"},
                              {"label": "Skip it and go on", "message": f"Skip step {failed.step.number} and build the rest of the plan."}])
         if base.messages:
             base.messages.append({"role": "user", "content": STEPWISE_TEXT})

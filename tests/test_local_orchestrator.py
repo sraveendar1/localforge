@@ -506,3 +506,10 @@ def test_every_call_asks_ollama_to_keep_the_model_loaded(monkeypatch):
     assert ollama.keep_alive() == "30m"
     monkeypatch.setenv(ollama.KEEP_ALIVE_ENV_VAR, "2h")
     assert ollama.keep_alive() == "2h"
+
+
+def test_an_empty_tool_calls_reply_is_an_empty_answer_not_a_result():
+    from localforge.cli_transport import message_from_reply
+
+    assert message_from_reply('{"tool_calls": []}').content == ""
+    assert message_from_reply('{"tool_calls": [], "final_answer": "all done"}').content == "all done"

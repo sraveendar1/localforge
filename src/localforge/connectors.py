@@ -324,6 +324,82 @@ def _git(root: Path, *args: str, token: str = "") -> subprocess.CompletedProcess
     return subprocess.run([*cmd, *args], cwd=root, capture_output=True, text=True, timeout=GIT_TIMEOUT, env=env, stdin=subprocess.DEVNULL)
 
 
+# A `git` command the model runs through run_command that talks to GitHub, and one that rewrites
+# git's own (global or credential) settings. The first gets the connector's token (see git_env), the
+# second is refused (see Workspace.run_command).
+GIT_NETWORK = re.compile(r"\bgit\b[^|;&\n]*\b(push|pull|fetch|clone|ls-remote)\b")
+GIT_SETTINGS = re.compile(r"\bgit\b[^|;&\n]*\bconfig\b[^|;&\n]*(--global|--system|\bcredential\.|\bcore\.sshCommand)")
+
+
+def _auth_pairs(token: str) -> list[tuple[str, str]]:
+    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    return [
+        ("http.https://github.com/.extraheader", f"AUTHORIZATION: basic {basic}"),
+        ("credential.helper", ""),
+        ("url.https://github.com/.insteadOf", "git@github.com:"),
+        ("url.https://github.com/.insteadOf", "ssh://git@github.com/"),
+    ]
+
+
+def git_env(root: Path, command: str) -> dict[str, str]:
+    """Extra environment for a git command the *model* runs, so its `git push` works the way the
+    Connectors card's push does. Before this, only the card carried the token: the model's push
+    failed with "could not read Username", and it then edited the user's global git settings
+    (credential.helper, a made-up user.name/email) trying to fix it, round after round.
+
+    The token goes in as per-process git settings (GIT_CONFIG_*), never written to any config file
+    or URL, and only for a command that talks to GitHub, and only when the user switched GitHub on
+    for this project. Commit identity comes from the connected account when git has none."""
+    env: dict[str, str] = {"GIT_TERMINAL_PROMPT": "0"}
+    token = github_token()
+    if token and enabled(root, "github") and GIT_NETWORK.search(command or ""):
+        pairs = _auth_pairs(token)
+        env["GIT_CONFIG_COUNT"] = str(len(pairs))
+        for i, (key, value) in enumerate(pairs):
+            env[f"GIT_CONFIG_KEY_{i}"] = key
+            env[f"GIT_CONFIG_VALUE_{i}"] = value
+    login = os.environ.get("LOCALFORGE_GITHUB_LOGIN", "").strip()
+    if token and login and re.search(r"\bgit\b", command or ""):
+        try:
+            has_email = bool(_git(root, "config", "user.email").stdout.strip())
+            has_name = bool(_git(root, "config", "user.name").stdout.strip())
+        except (OSError, subprocess.SubprocessError):
+            has_email = has_name = True
+        if not has_email:
+            env["GIT_AUTHOR_EMAIL"] = env["GIT_COMMITTER_EMAIL"] = f"{login}@users.noreply.github.com"
+        if not has_name:
+            env["GIT_AUTHOR_NAME"] = env["GIT_COMMITTER_NAME"] = login
+    return env
+
+
+def scrub_secrets(text: str) -> str:
+    """Take the GitHub token (and the encoded form git sends) out of anything shown to a model."""
+    token = github_token()
+    if not token:
+        return text
+    basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+    return text.replace(basic, "***").replace(token, "***")
+
+
+def failed_git_hint(root: Path, command: str, output: str) -> str:
+    """After a failed `git push/pull/fetch/clone` run by the model: what is wrong, and what NOT to do."""
+    low = output.lower()
+    auth = any(m in low for m in ("could not read username", "authentication failed", "terminal prompts disabled",
+                                  "permission denied", "403", "401", "repository not found", "invalid username"))
+    if not auth and not any(m in low for m in ("rejected", "non-fast-forward", "fetch first")):
+        return ""
+    if auth and not (github_token() and enabled(root, "github")):
+        why = ("GitHub isn't connected for this project, so git had no credentials. Ask the user to connect GitHub "
+               "(Connectors → GitHub: token, then tick this project).")
+    elif auth:
+        why = push_hint(output).strip() or "GitHub didn't accept the saved token."
+    else:
+        why = push_hint(output).strip()
+    return ("\n[localforge: " + why + " LocalForge already supplies the GitHub credentials for git commands: do not run "
+            "`git config` for credentials, the keychain, user.name or user.email, and do not try other credential "
+            "helpers. Fix the cause named here, or stop and tell the user what they need to do.]")
+
+
 def _clean(text: str, token: str = "") -> str:
     text = text.strip()
     if token:

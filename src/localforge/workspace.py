@@ -366,9 +366,19 @@ class Workspace:
         # cross-platform way) actually enforces it. Reported live: `git
         # push` from a delegated command hung indefinitely instead of
         # timing out.
+        from localforge import connectors  # lazy: connectors imports memory, which imports this module
+
+        if connectors.GIT_SETTINGS.search(command):
+            raise WorkspaceError(
+                "LocalForge doesn't let the model change git's global or credential settings (git config --global, "
+                "credential.*): that changes the user's whole computer, not this project. GitHub credentials and the "
+                "commit author are supplied automatically for git commands. If git still can't sign in, stop and tell "
+                "the user to reconnect GitHub in Connectors."
+            )
         proc = subprocess.Popen(
             command,
             shell=True,
+            env={**os.environ, **connectors.git_env(self.root, command)},
             cwd=self.root,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -384,7 +394,8 @@ class Workspace:
             except subprocess.TimeoutExpired:
                 pass
             return f"Command timed out after {timeout}s: {command}"
-        output = (stdout or "") + (("\n" + stderr) if stderr else "")
+        output = connectors.scrub_secrets((stdout or "") + (("\n" + stderr) if stderr else ""))
+        hint = connectors.failed_git_hint(self.root, command, output) if proc.returncode != 0 and connectors.GIT_NETWORK.search(command) else ""
         saved = self._save_full_output(command, proc.returncode, output)
         if saved:
             short, _ = condense(output.strip())
@@ -392,11 +403,11 @@ class Workspace:
             return (
                 f"exit code {proc.returncode}\n{short}\n"
                 f"[localforge: the output was {total} lines; only the failures, errors and the summary are shown. "
-                f"The full output is in {saved} (read_file it if you need more).]"
+                f"The full output is in {saved} (read_file it if you need more).]{hint}"
             )
         if len(output) > MAX_OUTPUT_CHARS:
             output = f"[... first {len(output) - MAX_OUTPUT_CHARS} chars cut ...]\n" + output[-MAX_OUTPUT_CHARS:]
-        return f"exit code {proc.returncode}\n{output.strip()}"
+        return f"exit code {proc.returncode}\n{output.strip()}{hint}"
 
     def _save_full_output(self, command: str, code: int, output: str) -> str | None:
         """Keep a long output whole in the scratchpad and return its path there, or None when

@@ -551,6 +551,8 @@ def _turn_starts(messages: list[dict]) -> list[int]:
     and nudges localforge added mid-task are user-role too, but not turns."""
     from localforge.orchestrator import (
         CHECKPOINT_PREFIX,
+        RECOVERY_PREFIX,
+        EMPTY_NUDGE,
         COMPLETION_PREFIX,
         NOTE_PREFIX,
         NUDGE,
@@ -560,7 +562,7 @@ def _turn_starts(messages: list[dict]) -> list[int]:
     return [
         i
         for i, m in enumerate(messages)
-        if i > 0 and m.get("role") == "user" and not content_blocks.text_of(m.get("content")).startswith((NOTE_PREFIX, NUDGE, STEPS_LEFT_PREFIX, CHECKPOINT_PREFIX, COMPLETION_PREFIX))
+        if i > 0 and m.get("role") == "user" and not content_blocks.text_of(m.get("content")).startswith((NOTE_PREFIX, NUDGE, STEPS_LEFT_PREFIX, CHECKPOINT_PREFIX, RECOVERY_PREFIX, COMPLETION_PREFIX, EMPTY_NUDGE))
     ]
 
 
