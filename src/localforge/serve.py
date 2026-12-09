@@ -751,6 +751,7 @@ _APPROVAL = re.compile(
 # that has to be planned (and blocked) all over again. That re-blocking was the reported loop:
 # "Yes" -> "I don't have write permissions" -> "I will give you write permissions" -> same again.
 CONTINUE_MAX_WORDS = 8
+_CHECK_AGAIN = re.compile(r"^(please\s+)?(check|test|run the (checks|tests))( it)? again[\s.!]*$", re.I)
 
 
 def is_continuation(text: str) -> bool:
@@ -989,10 +990,16 @@ class StdioServer:
             extra = {"plan_gate": True} if self.plan_first or self._local_planner() else {}
             build = getattr(self, "_stepwise", None)
             self._stepwise = None
-            if build is not None:
+            fixing, self._fixing = getattr(self, "_fixing", False), False
+            if fixing:
+                stats = RunStats()
+                result = RunResult(answer=self._verify_and_fix("Checked again.", stats, workspace, force=True), stats=stats)
+            elif build is not None:
                 result = self._build_stepwise(build[0], workspace, start_at=build[1], done=build[2])
             else:
                 result = self.run_fn(text, self.frontier_model, cli_provider=self.cli_provider, hooks=self._hooks(), conversation=self.conversation, workspace=workspace, image=image, **extra)
+                if text == APPROVED_TEXT and not getattr(result.stats, "plan_pending", False):
+                    result = RunResult(answer=self._verify_and_fix(result.answer, result.stats, workspace), stats=result.stats)
             plan_pending = bool(getattr(result.stats, "plan_pending", False))
             # Auto-approve covers the plan too (reported: "auto approve is not being honored, it is asking
             # everything"): the plan is still shown first, then the work goes ahead without waiting.
@@ -1016,6 +1023,8 @@ class StdioServer:
             self._emit_summary(getattr(exc, "stats", None), "stopped")
         except OrchestrationError as exc:
             self.emit("error", message=str(exc), stats=_jsonable_stats(getattr(exc, "stats", None)))
+            self._attention("stopped", "The task stopped before it was finished", str(exc).split(" Nothing was lost")[0],
+                            "", [{"label": "Continue", "message": "continue"}])
             self._emit_summary(getattr(exc, "stats", None), "stopped", str(exc))
             self._record_usage(getattr(exc, "stats", None))
         except Exception as exc:
@@ -1225,6 +1234,97 @@ class StdioServer:
             return
         self._begin_run(APPROVED_TEXT)
 
+    def _side_run(self, task_text: str, workspace, parallel: bool = False) -> RunResult:
+        """One focused run with a fresh, small conversation (the project's snapshot, brief, facts and memory,
+        no history): a plan step, or a fix after failed checks. Its own sub-plan doesn't replace the Plan
+        panel, and its answer is reported by the caller as one line."""
+        base = self.conversation
+        conv = Conversation(project_snapshot=base.project_snapshot, brief=base.brief, facts=base.facts,
+                            memory=base.memory, plan_approved=True)
+        hooks = self._hooks()
+        hooks.on_todos = None
+        hooks.on_answer_text = None
+        if parallel:
+            hooks.on_token = None  # two writers' streams interleaved would be unreadable
+        return self.run_fn(task_text, self.frontier_model, cli_provider=self.cli_provider, hooks=hooks,
+                           conversation=conv, workspace=workspace, plan_gate=False)
+
+    def _attention(self, kind: str, title: str, detail: str, output: str = "", actions: list[dict] | None = None) -> None:
+        """Something needs the user: what failed, the evidence, and one-click ways to carry on (asked for:
+        "if it fails, I need a clear indication of what the failure was, so the model can resume or get
+        user input"). Each action is just a message sent as if typed, so typing works the same way."""
+        self.emit("attention", kind=kind, title=title, detail=detail, output=output, actions=actions or [])
+
+    def _verify_and_fix(self, answer: str, stats, workspace, force: bool = False) -> str:
+        """The loop that makes "done" mean done (asked for: "loop engineering to ensure that the tasks are
+        completed"). After a build that changed files, localforge runs the project's own tests itself
+        (checks.detect: e.g. `cd app && uv run pytest -q`), and while they fail it sends the failure to a
+        focused fix run and checks again, up to checks.MAX_FIX_ROUNDS times. A check that can't run at all
+        (a missing tool) isn't "fixed" by changing code: that is said plainly instead. Returns the answer
+        with the outcome added; never raises (a stop request ends it)."""
+        from localforge import checks
+
+        command = checks.detect(self.root)
+        changed = task_summary.build(getattr(stats, "log", None), "completed").get("files") if stats is not None else None
+        if not command or not (changed or force):
+            return answer
+        self._verify_resume = False
+        note = ""
+        for round_number in range(checks.MAX_FIX_ROUNDS + 1):
+            if self._cancel.is_set():
+                note = "Stopped before the checks finished."
+                break
+            self.emit("system_text", text=f"Checking the work: `{command}`")
+            try:
+                output = workspace.run_command(command)
+            except Exception as exc:  # noqa: BLE001 - reported, never fatal
+                output = f"exit code 127\n{exc}"
+            kind = checks.failure_kind(output)
+            if kind == "passed":
+                note = f"✓ Checked: `{command}` passes" + (f" (after {round_number} fix round{'s' if round_number != 1 else ''})." if round_number else ".")
+                break
+            if kind == "declined":
+                note = f"Not checked: you declined `{command}`."
+                break
+            if kind == "cant_run":
+                first = next((l for l in output.splitlines()[1:] if l.strip()), output.splitlines()[0] if output else "")
+                note = (f"⚠ Not verified: `{command}` couldn't run here ({first.strip()[:200]}). The code wasn't checked; "
+                        "install the project's test tools (for example `uv sync --extra dev`) and ask me to run the checks.")
+                self._verify_resume = True
+                self._attention("checks_cant_run", "The work wasn't checked: the tests couldn't run",
+                                f"`{command}` couldn't start on this computer, so nothing confirms the changes work. Usually a "
+                                "tool or the project's test dependencies aren't installed.",
+                                checks.tail(output, 1500),
+                                [{"label": "Run the checks again", "message": "check again"},
+                                 {"label": "Install what's missing, then check", "message": "Install the project's test dependencies, then run its tests and fix anything that fails."}])
+                break
+            if round_number == checks.MAX_FIX_ROUNDS:
+                note = (f"✕ `{command}` still fails after {checks.MAX_FIX_ROUNDS} fix rounds. The last output:\n```\n"
+                        + checks.tail(output, 1200) + "\n```\nSay \"continue\" to keep fixing, or tell me what to change.")
+                self._verify_resume = True
+                self._attention("checks_failed", f"The tests still fail after {checks.MAX_FIX_ROUNDS} fix rounds",
+                                f"`{command}` fails. The output below says what broke. Keep fixing, or tell me what to change "
+                                "(for example which behaviour is right).",
+                                checks.tail(output, 2500),
+                                [{"label": "Keep fixing", "message": "continue"}])
+                break
+            self.emit("system_text", text=f"✕ The checks failed. Fixing it (round {round_number + 1} of {checks.MAX_FIX_ROUNDS})…")
+            task = (f"The project's checks failed after the latest changes.\nCommand: {command}\nOutput (the end):\n"
+                    f"{checks.tail(output)}\n\nFind the cause and fix the code (delegate_coding_task with a path writes a file; "
+                    "read the failing test and the code it tests first). Don't change a test just to make it pass unless "
+                    "the test itself is wrong. Then reply with final_answer: what you changed.")
+            try:
+                fix = self._side_run(task, workspace)
+            except Cancelled:
+                raise
+            except Exception as exc:  # noqa: BLE001 - one failed fix round is reported, not fatal
+                note = f"✕ The checks fail and the fix attempt stopped: {exc}"
+                break
+            _add_stats(stats, getattr(fix, "stats", None))
+        if note:
+            self.emit("system_text", text=note.split("\n", 1)[0])
+        return answer + ("\n\n" + note if note else "")
+
     def _local_planner(self) -> bool:
         return bool(self.frontier_model) and self.frontier_model.startswith(local_transport.PREFIXES)
 
@@ -1261,15 +1361,7 @@ class StdioServer:
         def run_step(step, task_text, parallel) -> RunResult:
             if self._cancel.is_set():
                 raise Cancelled("Stopped.")
-            conv = Conversation(project_snapshot=base.project_snapshot, brief=base.brief, facts=base.facts,
-                                memory=base.memory, plan_approved=True)
-            hooks = self._hooks()
-            hooks.on_todos = None  # the Plan panel shows the plan's steps, not each step's own sub-list
-            hooks.on_answer_text = None  # each step's answer is reported as one line instead
-            if parallel:
-                hooks.on_token = None  # two writers' streams interleaved would be unreadable
-            result = self.run_fn(task_text, self.frontier_model, cli_provider=self.cli_provider, hooks=hooks,
-                                 conversation=conv, workspace=workspace, plan_gate=False)
+            result = self._side_run(task_text, workspace, parallel)
             _add_stats(total, getattr(result, "stats", None))
             return result
 
@@ -1289,12 +1381,19 @@ class StdioServer:
         if failed is None:
             answer = f"Built the plan: all {len(steps)} steps are done.\n\n" + "\n".join(lines)
             self._stepwise_resume = None
+            answer = self._verify_and_fix(answer, total, workspace)
         else:
             lines.append(f"✕ {failed.step.number}. {failed.step.title} — {failed.error}")
             lines += [f"○ {s.number}. {s.title} (not started)" for s in left]
             answer = (f"Stopped at step {failed.step.number} of {len(steps)}: it still failed after a second try. "
                       "Nothing was built on top of it. Say \"continue\" to retry it, or tell me what to change.\n\n" + "\n".join(lines))
             self._stepwise_resume = (plan, failed.step.number, finished)
+            self._attention("step_failed", f"Step {failed.step.number} of {len(steps)} couldn't be finished",
+                            f"“{failed.step.title}” failed twice, so the build stopped there; nothing was built on top of it. "
+                            "Continue retries that step, or tell me what to do differently.",
+                            failed.error,
+                            [{"label": f"Retry step {failed.step.number}", "message": "continue"},
+                             {"label": "Skip it and go on", "message": f"Skip step {failed.step.number} and build the rest of the plan."}])
         if base.messages:
             base.messages.append({"role": "user", "content": STEPWISE_TEXT})
             base.messages.append({"role": "assistant", "content": answer})
@@ -1423,6 +1522,12 @@ class StdioServer:
                         self._approve_plan()
                         return True
                     self._plan_pending = False
+                elif getattr(self, "_verify_resume", False) and (_APPROVAL.match(text) or _CHECK_AGAIN.match(text)):
+                    # "continue" / "check again" after checks failed: run the verify-and-fix loop again
+                    self._verify_resume = False
+                    self._fixing = True
+                    self._begin_run(text, image)
+                    return True
                 elif getattr(self, "_stepwise_resume", None) and _APPROVAL.match(text):
                     # "continue" after a step-by-step build stopped: retry from the step that failed
                     self._stepwise, self._stepwise_resume = self._stepwise_resume, None

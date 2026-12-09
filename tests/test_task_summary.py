@@ -38,7 +38,7 @@ def _log():
 
 def test_summary_lists_files_delegations_commands_and_declines():
     s = ts.build(_log(), "completed")
-    assert [f["path"] for f in s["files"]] == ["src/app.py", "src/app.py"]
+    assert [f["path"] for f in s["files"]] == ["src/app.py (2 times)"]  # one line per file, repeats counted
     assert s["files"][0]["by"] == "qwen2.5-coder:7b"
     assert s["delegations"][0]["model"] == "qwen2.5-coder:7b"
     assert [c["ok"] for c in s["commands"]] == [False, True]
@@ -74,7 +74,7 @@ def test_notes_about_handled_trouble_show_up_as_recovered_problems():
 def test_rendering_reads_like_a_report():
     text = "\n".join(ts.render_lines(ts.build(_log(), "completed")))
     assert "Done" in text and "7 steps" in text
-    assert "updated src/app.py  (written by qwen2.5-coder:7b)" in text
+    assert "updated src/app.py (2 times)  (written by qwen2.5-coder:7b)" in text
     assert "Delegated to: qwen2.5-coder:7b ×1" in text
     assert "✗ pytest -q" in text and "✓ pytest -q" in text
     assert "You declined:" in text and "old.py" in text

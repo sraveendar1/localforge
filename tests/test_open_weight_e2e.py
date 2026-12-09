@@ -274,3 +274,15 @@ def test_a_step_that_keeps_failing_stops_the_build_and_continue_retries_it(stand
     _wait_idle(server)
     assert (project / "greet.py").exists() and (project / "README.md").exists()
     assert _events(out, "run_finished")[-1]["answer"].startswith("Built the plan: all 3 steps are done.")
+
+
+def test_after_the_build_the_projects_own_checks_run_and_pass(stand_in, tmp_path, monkeypatch):
+    from localforge import checks
+
+    monkeypatch.setattr(checks, "detect", lambda root: "python3 -c \"import greet; assert greet.greet('x') == 'Hello, x!'\"")
+    server, out, project = _app(tmp_path)
+    server.handle({"type": "user_message", "text": "Build me a small greeting library with a README and a changelog"})
+    _wait_idle(server)
+    answer = _events(out, "run_finished")[-1]["answer"]
+    assert "✓ Checked" in answer, answer
+    assert not _events(out, "attention")

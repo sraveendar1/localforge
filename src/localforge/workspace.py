@@ -425,4 +425,8 @@ class Workspace:
             if self.scratch is not None
             else ""
         )
-        return f"Project folder: {self.root}{branch}\nTop-level entries:\n{listing}{note}{scratch}"
+        from localforge import checks
+
+        tests = checks.detect(self.root)
+        tests = f"\nRun the project's tests with: {tests} (use exactly this in run_command)" if tests else ""
+        return f"Project folder: {self.root}{branch}\nTop-level entries:\n{listing}{note}{scratch}{tests}"

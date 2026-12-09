@@ -317,7 +317,7 @@ class _Progress:
             self.checked_at = step
 
 
-def _completion_gaps(progress: _Progress, answer: str, brief_text: str) -> str | None:
+def _completion_gaps(progress: _Progress, answer: str, brief_text: str, check_command: str | None = None) -> str | None:
     """What's missing before this answer can end the task, or None."""
     gaps = []
     open_items = [t.get("content", "") for t in progress.todos or [] if t.get("status") != "completed"]
@@ -330,12 +330,12 @@ def _completion_gaps(progress: _Progress, answer: str, brief_text: str) -> str |
         # Asked once per change: if the orchestrator then says there's nothing to run, that answer
         # stands, instead of sending it back again and again (seen live with a local planner).
         progress.check_asked_at = progress.changed_at
-        how = _definition_of_done(brief_text)
+        how = _definition_of_done(brief_text) or (f"`{check_command}`" if check_command else "")
         gaps.append(
             "You changed files but haven't checked them since: "
             + ", ".join(sorted(p for p in progress.changed if p)[:6])
             + ". Run the project's tests or checks"
-            + (f" (from AGENTS.md: {how})" if how else "")
+            + (f" ({'from AGENTS.md: ' if _definition_of_done(brief_text) else 'this project: '}{how})" if how else "")
             + ", or if it has none, read back the parts that matter. Fix anything that fails."
         )
     if not progress.asked_to_unblock and _GAVE_UP.search(answer or ""):
@@ -471,6 +471,7 @@ class Conversation:
     plan_required: bool = False  # set by run(): this turn must end in a plan before anything is changed
     plan_approved: bool = False  # the user approved the plan just proposed; the next run may build
     local_planner: bool = False  # set by run(): the planner is an open-weight model on this computer
+    check_command: str | None = None  # set by run(): how this project runs its tests (checks.detect)
 
     def system_message(self) -> dict:
         content = SYSTEM_PROMPT
@@ -584,6 +585,10 @@ def run(
         memory.compact(conversation, dispatcher, hooks)
     conversation.plan_required = bool(plan_gate and not conversation.plan_approved)
     conversation.local_planner = frontier_model.startswith(local_transport.PREFIXES)
+    if workspace is not None:
+        from localforge import checks
+
+        conversation.check_command = checks.detect(workspace.root)
     if not conversation.messages:
         conversation.messages.append(conversation.system_message())
     else:
@@ -847,7 +852,7 @@ def _loop(frontier_model, cli_provider, hooks, conversation, messages, tools, di
                     answer = f"{PLAN_HEADING}\n\n{answer}"
                 _finish()
                 return RunResult(answer=answer, stats=stats)
-            if task.checks < MAX_COMPLETION_CHECKS and (gaps := _completion_gaps(task, message.content or "", conversation.brief)):
+            if task.checks < MAX_COMPLETION_CHECKS and (gaps := _completion_gaps(task, message.content or "", conversation.brief, conversation.check_command)):
                 task.checks += 1
                 if hooks.on_tool is not None:
                     hooks.on_tool("check", "the task isn't finished yet; sending the orchestrator back to it")
@@ -924,6 +929,12 @@ def _loop(frontier_model, cli_provider, hooks, conversation, messages, tools, di
                     last_error[key] = error[:300]
                     if result is None or not result.strip():
                         result = f"{name} failed: {error}"
+                    if name == "run_command" and conversation.check_command and _CHECK_COMMAND.search(str(args.get("command", ""))):
+                        from localforge import checks
+
+                        if checks.failure_kind(result) == "cant_run" and conversation.check_command not in str(args.get("command", "")):
+                            result += (f"\n\n[That runner isn't available here. This project's tests run with: "
+                                       f"{conversation.check_command} -- use exactly that.]")
                     left = MAX_ATTEMPTS_PER_CALL - failures[key]
                     result += (
                         f"\n\n[This step failed (attempt {failures[key]} of {MAX_ATTEMPTS_PER_CALL}). "
@@ -981,10 +992,52 @@ def _plan_from(progress: _Progress, messages: list[dict]) -> str:
     if todos:
         steps = "\n".join(f"{i}. {t}" for i, t in enumerate(todos, 1))
         return f"{PLAN_HEADING}\n\n**Steps:**\n{steps}"
+    # The calls it reached for are the plan (reported: a plan that was raw {"name": ...} tool-call
+    # JSON, which also meant no numbered steps, so the step-by-step build never started).
+    refused = _refused_steps(messages)
+    if refused:
+        steps = "\n".join(f"{i}. {t}" for i, t in enumerate(refused, 1))
+        return f"{PLAN_HEADING}\n\n**Steps:**\n{steps}"
     for m in reversed(messages):
-        if m.get("role") == "assistant" and (m.get("content") or "").strip():
-            return f"{PLAN_HEADING}\n\n{m['content'].strip()}"
+        content = (m.get("content") or "").strip() if isinstance(m.get("content"), str) else ""
+        if m.get("role") == "assistant" and content and not content.startswith('{"tool_calls"'):
+            return f"{PLAN_HEADING}\n\n{content}"
     return f"{PLAN_HEADING}\n\nI haven't worked out the steps yet. Tell me what to change, or ask me to try again."
+
+
+def _refused_steps(messages: list[dict]) -> list[str]:
+    """One plan step per build call the plan gate refused this turn, in order, from the calls
+    themselves (API tool_calls or the CLI/local JSON form)."""
+    steps: list[str] = []
+    for m in messages:
+        if m.get("role") != "assistant":
+            continue
+        calls = []
+        for c in m.get("tool_calls") or []:
+            fn = (c.get("function") if isinstance(c, dict) else getattr(c, "function", None)) or {}
+            name = fn.get("name") if isinstance(fn, dict) else getattr(fn, "name", "")
+            raw = fn.get("arguments") if isinstance(fn, dict) else getattr(fn, "arguments", "{}")
+            calls.append((name, raw))
+        content = m.get("content")
+        if isinstance(content, str) and content.startswith('{"tool_calls"'):
+            try:
+                calls += [(c.get("name"), c.get("arguments") or {}) for c in json.loads(content)["tool_calls"]]
+            except (ValueError, KeyError, TypeError):
+                pass
+        for name, raw in calls:
+            if name not in GATED_TOOLS:
+                continue
+            try:
+                args = json.loads(raw) if isinstance(raw, str) else dict(raw or {})
+            except ValueError:
+                args = {}
+            what = " ".join(str(args.get("instructions") or args.get("command") or "").split())
+            what = re.split(r"(?<=[.!?])\s|:\s*\\?n|\\n", what)[0][:140].rstrip(" .:")
+            target = args.get("path") or ""
+            step = (f"{what} ({target})" if target and target not in what else what) or f"{name} {target}".strip()
+            if step and step not in steps:
+                steps.append(step)
+    return steps[:12]
 
 
 # Bookkeeping, not work the user would want listed in the summary.

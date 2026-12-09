@@ -19,7 +19,8 @@ export type TaskSummary = {
   problems: { what: string; error: string; recovered: boolean; plain?: string; advisory?: boolean }[];
   plainError?: string | null;
 };
-export type Message = { role: "user" | "assistant" | "error" | "system" | "summary"; text: string; items: Item[]; round?: number; imageDataUrl?: string; summary?: TaskSummary; detail?: string; plan?: boolean };
+export type Attention = { kind: string; title: string; detail: string; output: string; actions: { label: string; message: string }[] };
+export type Message = { role: "user" | "assistant" | "error" | "system" | "summary" | "attention"; text: string; items: Item[]; round?: number; imageDataUrl?: string; summary?: TaskSummary; detail?: string; plan?: boolean; attention?: Attention };
 export type Approval = { id: string; kind: string; title: string; detail: string };
 export type Todo = { content: string; status: "pending" | "in_progress" | "completed" };
 export type Gpu = { name: string; vram_gb: number; backend: string };
@@ -601,6 +602,13 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
           qualityTier: Number(m.model?.quality_tier ?? 0),
         })),
       };
+    }
+    case "attention": {
+      const attention: Attention = {
+        kind: String(ev.kind ?? ""), title: String(ev.title ?? "Something needs you"), detail: String(ev.detail ?? ""), output: String(ev.output ?? ""),
+        actions: (Array.isArray(ev.actions) ? ev.actions : []).map((a: any) => ({ label: String(a?.label ?? ""), message: String(a?.message ?? "") })).filter((a: { label: string; message: string }) => a.label && a.message),
+      };
+      return { ...state, messages: [...state.messages, { role: "attention", text: attention.title, items: [], attention }] };
     }
     case "task_summary": {
       const r = ev.summary ?? {};

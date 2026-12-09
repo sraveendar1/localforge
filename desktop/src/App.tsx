@@ -287,6 +287,13 @@ function App() {
     if (file) { e.preventDefault(); attachImageFile(file); }
   }
 
+  // A one-click answer (e.g. "Keep fixing" on a failure card): sent exactly as if it was typed.
+  function sayText(text: string) {
+    if (!chat.connected || chat.running) return;
+    setChat(s => addUserMessage(s, text));
+    send({ type: "user_message", text });
+  }
+
   function submit() {
     const text = input.trim();
     if (!text || !chat.connected || chat.trustRequired) return;
@@ -538,7 +545,8 @@ function App() {
                 onOpenWizard={() => openWizard(0)}
                 ollamaSlot={chat.setup ? <OllamaSetup ollama={chat.setup.ollama} progress={chat.ollamaInstall} send={send} compact /> : undefined}
               />
-            ) : chat.messages.map((m, i) => <MessageView key={i} message={m} thinking={chat.running && i === lastAssistant} awaitingInput={awaitingInput && i === lastAssistant} onPlan={i === lastAssistant && chat.planPending ? action => send({ type: "plan_response", action }) : undefined} />)}
+            ) : chat.messages.map((m, i) => <MessageView key={i} message={m} thinking={chat.running && i === lastAssistant} awaitingInput={awaitingInput && i === lastAssistant} onPlan={i === lastAssistant && chat.planPending ? action => send({ type: "plan_response", action }) : undefined}
+              live={m.role === "attention" && !chat.running && !chat.messages.slice(i + 1).some(n => n.role === "user")} onSay={sayText} />)}
             <div ref={endRef} />
           </div>
           {chat.running && (

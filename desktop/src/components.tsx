@@ -1,4 +1,4 @@
-import type { Approval, DelegateItem, Item, Message, NoteItem, TaskSummary, Todo, ToolItem } from "./state";
+import type { Approval, Attention, DelegateItem, Item, Message, NoteItem, TaskSummary, Todo, ToolItem } from "./state";
 import { ActivityStream } from "./ActivityStream";
 import { RichText, renderInline } from "./RichText";
 
@@ -243,7 +243,34 @@ export function PlanCard({ text, onAction }: { text: string; onAction?: (action:
   );
 }
 
-export function MessageView({ message, thinking, awaitingInput = false, onPlan }: { message: Message; thinking: boolean; awaitingInput?: boolean; onPlan?: (action: "approve" | "cancel") => void }) {
+// Something failed and needs the user: what it was, the evidence, and one click to carry on. Shown in
+// orange like "needs your input"; each button sends a message as if typed, so typing works too.
+export function AttentionCard({ a, onSay, live }: { a: Attention; onSay?: (text: string) => void; live: boolean }) {
+  return (
+    <div className="my-2 max-w-[90%] rounded-sm border border-mx-amber bg-mx-panel2 px-3 py-2" role="alert" data-testid="attention">
+      <div className="text-xs font-semibold uppercase tracking-wide text-mx-amber">⚠ Needs your attention</div>
+      <div className="mt-1 text-sm text-mx-bright">{a.title}</div>
+      {a.detail && <div className="mt-1 text-xs text-mx-mid"><RichText text={a.detail} /></div>}
+      {a.output && (
+        <details className="mt-2" open={a.output.length < 600}>
+          <summary className="cursor-pointer text-[11px] text-mx-muted">What failed</summary>
+          <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap rounded-sm bg-mx-bg p-2 font-mono text-[10px] text-mx-mid" data-testid="attention-output">{a.output}</pre>
+        </details>
+      )}
+      {live && onSay && (
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          {a.actions.map(x => (
+            <button key={x.label} type="button" onClick={() => onSay(x.message)} data-testid="attention-action"
+              className="rounded-sm border border-mx-amber px-2 py-0.5 text-xs text-mx-amber hover:text-mx-bright">{x.label}</button>
+          ))}
+          <span className="text-[11px] text-mx-muted">or type what to do instead.</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function MessageView({ message, thinking, awaitingInput = false, onPlan, onSay, live = false }: { message: Message; thinking: boolean; awaitingInput?: boolean; onPlan?: (action: "approve" | "cancel") => void; onSay?: (text: string) => void; live?: boolean }) {
   switch (message.role) {
     case "user":
       return (
@@ -274,6 +301,8 @@ export function MessageView({ message, thinking, awaitingInput = false, onPlan }
       );
     case "summary":
       return message.summary ? <TaskSummaryCard summary={message.summary} /> : null;
+    case "attention":
+      return message.attention ? <AttentionCard a={message.attention} onSay={onSay} live={live} /> : null;
     case "assistant":
       return (
         <div className="my-2 max-w-[90%]">

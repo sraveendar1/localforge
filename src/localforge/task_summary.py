@@ -53,6 +53,27 @@ class TaskLog:
             self.notes.append(text)
 
 
+def _merge_files(files: list[dict]) -> list[dict]:
+    """One line per file: "Created" wins over later updates, and repeats are counted ("updated x (3 times)"
+    used to be three identical lines)."""
+    merged: dict[str, dict] = {}
+    for f in files:
+        row = merged.get(f["path"])
+        if row is None:
+            merged[f["path"]] = {**f, "times": 1}
+        else:
+            row["times"] += 1
+            if f.get("by") and f["by"] not in row["by"]:
+                row["by"] = ", ".join(x for x in (row["by"], f["by"]) if x)
+    out = []
+    for row in merged.values():
+        times = row.pop("times")
+        if times > 1:
+            row["path"] = f"{row['path']} ({times} times)"
+        out.append(row)
+    return out
+
+
 def _first_line(text: str) -> str:
     text = (text or "").strip()
     return text.splitlines()[0][:300] if text else ""
@@ -239,7 +260,7 @@ def build(log: TaskLog | None, outcome: str = "completed", error: str | None = N
         "plain_error": explain_error(error) if error else None,
         "duration_s": round(time.time() - log.started_at, 1) if log else 0.0,
         "steps": len(steps),
-        "files": files,
+        "files": _merge_files(files),
         "delegations": delegations,
         "commands": commands,
         "reads": reads,
