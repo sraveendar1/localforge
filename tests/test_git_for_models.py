@@ -77,5 +77,10 @@ def test_commit_author_comes_from_the_connected_account_when_git_has_none(tmp_pa
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
     monkeypatch.setenv(connectors.GITHUB_TOKEN_ENV, "t")
     monkeypatch.setenv("LOCALFORGE_GITHUB_LOGIN", "octo")
+    monkeypatch.setattr(connectors, "_github", lambda *a, **k: (_ for _ in ()).throw(OSError("offline")))
     env = connectors.git_env(root, "git commit -m x")
     assert env["GIT_AUTHOR_EMAIL"] == "octo@users.noreply.github.com" and env["GIT_COMMITTER_NAME"] == "octo"
+    subprocess.run(["git", "config", "user.name", "Real Person"], cwd=root, check=True)
+    subprocess.run(["git", "config", "user.email", "real@person.dev"], cwd=root, check=True)
+    assert "GIT_AUTHOR_EMAIL" not in connectors.git_env(root, "git commit -m x")  # a real identity is kept
+    assert "GIT_AUTHOR_EMAIL" not in connectors.git_env(root, "git status")

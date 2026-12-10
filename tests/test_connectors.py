@@ -434,3 +434,30 @@ def test_the_app_creates_then_shows_the_push_card(new_project, monkeypatch):
 
 def test_the_suggested_name_comes_from_the_folder(tmp_path):
     assert connectors.suggested_repo_name(tmp_path / "My Trading Bot!") == "My-Trading-Bot"
+
+
+def test_a_placeholder_git_identity_is_replaced_by_the_github_account(repo, monkeypatch):
+    """Reported: pushes came out as "sanjayclaude" -- a model had once set a made-up global user.name and a
+    ...@example.com email. The connector's commit is signed as the connected GitHub account instead."""
+    root, remote = repo
+    git(root, "config", "user.name", "sanjayclaude")
+    git(root, "config", "user.email", "sanjayclaude@example.com")
+    monkeypatch.setenv("LOCALFORGE_GITHUB_LOGIN", "sraveendar1")
+
+    class R:
+        status_code = 200
+        def json(self):
+            return {"id": 4242, "login": "sraveendar1"}
+
+    monkeypatch.setattr(connectors, "_github", lambda method, path, token, body=None: R())
+    info = connectors.preview(root, "first")
+    assert info["identity"]["placeholder"] and info["identity"]["use"] == {
+        "name": "sraveendar1", "email": "4242+sraveendar1@users.noreply.github.com"}
+    ok, _ = connectors.upload(root, "first")
+    assert ok
+    assert git(root, "log", "-1", "--format=%an <%ae>").strip() == "sraveendar1 <4242+sraveendar1@users.noreply.github.com>"
+    # a real identity is left alone
+    git(root, "config", "user.name", "Sanjay")
+    git(root, "config", "user.email", "sanjay@realmail.com")
+    (root / "b.txt").write_text("two\n")
+    assert connectors.preview(root, "second")["identity"] == {"name": "Sanjay", "email": "sanjay@realmail.com", "placeholder": False, "use": None}

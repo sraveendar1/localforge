@@ -147,15 +147,15 @@ def test_a_stuck_command_is_killed_on_timeout_instead_of_hanging(project):
     import time
 
     start = time.monotonic()
-    out = Workspace(project, _yes).run_command("sleep 30 & wait", timeout=2)
+    out = Workspace(project, _yes).run_command("sleep 47.3 & wait", timeout=2)
     elapsed = time.monotonic() - start
     assert "timed out after 2s" in out
     assert elapsed < 10, f"run_command should return close to the 2s timeout, took {elapsed}s"
 
-    # Give the OS a moment to reap, then confirm no `sleep 30` survived.
+    # Give the OS a moment to reap, then confirm no `sleep 47.3` survived.
     time.sleep(0.5)
     try:
-        leftover = subprocess.run(["pgrep", "-f", "sleep 30"], capture_output=True, text=True).stdout.strip()
+        leftover = subprocess.run(["pgrep", "-f", "sleep 47.3"], capture_output=True, text=True).stdout.strip()
     except FileNotFoundError:
         return  # pgrep isn't installed here; the timing assertion above already caught a hang
     assert leftover == "", f"leftover process(es) from the timed-out command: {leftover}"

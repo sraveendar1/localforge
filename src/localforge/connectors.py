@@ -391,17 +391,15 @@ def git_env(root: Path, command: str) -> dict[str, str]:
         for i, (key, value) in enumerate(pairs):
             env[f"GIT_CONFIG_KEY_{i}"] = key
             env[f"GIT_CONFIG_VALUE_{i}"] = value
-    login = os.environ.get("LOCALFORGE_GITHUB_LOGIN", "").strip()
-    if token and login and re.search(r"\bgit\b", command or ""):
+    if token and os.environ.get("LOCALFORGE_GITHUB_LOGIN", "").strip() and re.search(r"\bgit\b[^|;&\n]*\b(commit|merge|rebase|cherry-pick|revert|tag|am)\b", command or ""):
+        # missing or placeholder identity (e.g. a made-up user.email@example.com): sign as the GitHub account
         try:
-            has_email = bool(_git(root, "config", "user.email").stdout.strip())
-            has_name = bool(_git(root, "config", "user.name").stdout.strip())
+            who = commit_identity(root)
         except (OSError, subprocess.SubprocessError):
-            has_email = has_name = True
-        if not has_email:
-            env["GIT_AUTHOR_EMAIL"] = env["GIT_COMMITTER_EMAIL"] = f"{login}@users.noreply.github.com"
-        if not has_name:
-            env["GIT_AUTHOR_NAME"] = env["GIT_COMMITTER_NAME"] = login
+            who = {"use": None}
+        if who.get("use"):
+            env["GIT_AUTHOR_NAME"] = env["GIT_COMMITTER_NAME"] = who["use"]["name"]
+            env["GIT_AUTHOR_EMAIL"] = env["GIT_COMMITTER_EMAIL"] = who["use"]["email"]
     return env
 
 
@@ -579,6 +577,43 @@ def fingerprint(root: Path) -> str:
     return head + "\n" + _git(root, "status", "--porcelain").stdout
 
 
+_PLACEHOLDER_EMAIL = re.compile(r"@(example\.(com|org|net)|localhost|localdomain)$|\.local$|^$|@[^.]+$", re.I)
+
+
+def _github_identity() -> tuple[str, str] | None:
+    """(name, email) of the connected GitHub account: its login and GitHub's private no-reply address."""
+    login = os.environ.get("LOCALFORGE_GITHUB_LOGIN", "").strip()
+    token = github_token()
+    if not login:
+        return None
+    user_id = ""
+    if token:
+        try:
+            resp = _github("GET", "/user", token)
+            if resp.status_code == 200:
+                data = resp.json()
+                user_id = str(data.get("id") or "")
+                login = str(data.get("login") or login)
+        except Exception:  # noqa: BLE001 - fall back to the older no-reply form
+            pass
+    email = f"{user_id}+{login}@users.noreply.github.com" if user_id else f"{login}@users.noreply.github.com"
+    return login, email
+
+
+def commit_identity(root: Path) -> dict:
+    """Who a commit made here would be signed as, and whether that looks like a placeholder.
+    Reported: pushes came out as "sanjayclaude" -- a model had once set a made-up global user.name and
+    user.email@example.com, and every commit since used it. A placeholder is replaced by the connected
+    GitHub account for the connector's own commits (`upload`), and the preview says so."""
+    name = _git(root, "config", "user.name").stdout.strip()
+    email = _git(root, "config", "user.email").stdout.strip()
+    placeholder = bool(_PLACEHOLDER_EMAIL.search(email)) or not name
+    info = {"name": name, "email": email, "placeholder": placeholder, "use": None}
+    if placeholder and (account := _github_identity()):
+        info["use"] = {"name": account[0], "email": account[1]}
+    return info
+
+
 def preview(root: Path, message: str = "") -> dict:
     """Everything the user is asked to confirm before a push: where to, which files, which commits."""
     status = git_status(root)
@@ -598,6 +633,7 @@ def preview(root: Path, message: str = "") -> dict:
         "files": files[:50], "file_count": len(files), "unpushed": unpushed, "new_branch": status.get("ahead") is None,
         "message": " ".join((message or "").split())[:200] or "Update from LocalForge",
         "nothing": not files and status.get("ahead") == 0, "fingerprint": fingerprint(root),
+        "identity": commit_identity(root) if files else None,
     }
 
 
@@ -616,7 +652,9 @@ def upload(root: Path, message: str, allow_protected: bool = False) -> tuple[boo
     if status.get("changes"):
         _git(root, "add", "-A")
         msg = " ".join((message or "Update from LocalForge").split())[:200] or "Update from LocalForge"
-        done = _git(root, "commit", "-m", msg)
+        who = commit_identity(root)
+        signer = ["-c", f"user.name={who['use']['name']}", "-c", f"user.email={who['use']['email']}"] if who["use"] else []
+        done = _git(root, *signer, "commit", "-m", msg)
         if done.returncode != 0:
             return False, f"Commit failed: {_clean(done.stderr or done.stdout)}"
         committed = f"Committed “{msg}”. "

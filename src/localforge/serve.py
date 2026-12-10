@@ -760,6 +760,7 @@ def is_continuation(text: str) -> bool:
     return bool(_APPROVAL.match(text or "")) or 0 < len(words) <= CONTINUE_MAX_WORDS
 _STOP = re.compile(r"^(please\s+)?(stop|cancel|abort|halt|never ?mind)\b[\w\s,.!']{0,30}$", re.I)
 _LATER = re.compile(r"^(later|after( that| this)?|next|queue( it)?|then)\b[:,]?\s*", re.I)
+GOD_MAX_RECOVERIES = 3  # automatic recoveries per request in GodMode before it asks
 MAX_STEER_WORDS = 40  # longer than this reads as a separate task, not a nudge
 # "Can you also push the code to GitHub", "and then write the README": more work, not a nudge for the
 # running task. Reported: such a message was sent to the running task as a note and never queued.
@@ -1033,6 +1034,7 @@ class StdioServer:
             self.emit("note_delivered", note=note)  # handed to this task instead
         if notes:
             text = "\n".join([NOTE_PREFIX + note for note in notes]) + "\n" + text
+        self._carried_notes = list(notes)  # a resumed step-by-step build doesn't read `text`: it gets them this way
         workspace = Workspace(self.root, approver=self.approve, scratch=self.scratch_root)
         try:
             if not self.frontier_model:
@@ -1088,8 +1090,13 @@ class StdioServer:
             self._record_usage(getattr(exc, "stats", None))
             if needs_setup:
                 self._emit_setup_status()
+            elif approvals.god_mode() and not _signin_expired(exc, self.cli_provider):
+                self._god_recover("failed", "The task failed", message, f"{type(exc).__name__}: {exc}",
+                                  [{"label": "Continue", "message": "continue"}])
         finally:
-            if getattr(self, "_auto_plan_next", False) and (self.auto_approve or approvals.god_mode()) and self._plan_pending and not self._cancel.is_set():
+            if self._god_continue():
+                self._auto_plan_next = False
+            elif getattr(self, "_auto_plan_next", False) and (self.auto_approve or approvals.god_mode()) and self._plan_pending and not self._cancel.is_set():
                 self._auto_plan_next = False
                 self.emit("approval_auto", kind="plan", title="the plan (Auto-approve is on; say “stop” to stop it)", detail="")
                 self._approve_plan()
@@ -1305,7 +1312,49 @@ class StdioServer:
         """Something needs the user: what failed, the evidence, and one-click ways to carry on (asked for:
         "if it fails, I need a clear indication of what the failure was, so the model can resume or get
         user input"). Each action is just a message sent as if typed, so typing works the same way."""
+        if actions and approvals.god_mode() and self._god_recover(kind, title, detail, output, actions):
+            return  # GodMode: no card to wait on, it diagnoses and carries on by itself
         self.emit("attention", kind=kind, title=title, detail=detail, output=output, actions=actions or [])
+
+    def _god_recover(self, kind: str, title: str, detail: str, output: str, actions: list[dict]) -> bool:
+        """GodMode never stops to wait on a failure (reported: "even in god mode if there is a failure it is not
+        picking up"; asked for: "self aware of its state, perform the fix and move on"). The way forward a card
+        would offer is taken by itself -- the action marked `auto`, else the first -- and the planner gets a note
+        saying exactly what failed, so the next attempt starts from the cause rather than from scratch. At most
+        GOD_MAX_RECOVERIES per request, so a failure that can't be fixed ends with the card instead of a loop."""
+        used = getattr(self, "_god_recoveries", 0)
+        if used >= GOD_MAX_RECOVERIES or self._cancel.is_set():
+            if used:
+                self.emit("system_text", text=f"GodMode tried {used} automatic recoveries; this needs you now.")
+            return False
+        action = next((a for a in actions if a.get("auto")), actions[0])
+        self._god_recoveries = used + 1
+        state = (f"localforge (GodMode, automatic recovery {used + 1} of {GOD_MAX_RECOVERIES}): {title}. {detail}"
+                 + (f"\nWhat failed (the end):\n{output[-1500:]}" if output else "")
+                 + "\nFind out why with read-only steps first, fix it or reach the same result another way, "
+                   "then carry on with the original request. Don't stop to ask unless only the user can fix it.")
+        with self._notes_lock:
+            self._notes.append(state)
+        self._god_next = action["message"]
+        self.emit("system_text", text=f"⚡ GodMode: {title}. Carrying on by itself ({action['label']}, "
+                                      f"recovery {used + 1} of {GOD_MAX_RECOVERIES})…")
+        return True
+
+    def _god_continue(self) -> bool:
+        """Called as a task ends: send GodMode's recovery as if typed, once the worker has finished."""
+        message = getattr(self, "_god_next", None)
+        self._god_next = None
+        if not message or self._cancel.is_set() or not approvals.god_mode():
+            return False
+        worker = self._worker
+
+        def send() -> None:
+            if worker is not None:
+                worker.join()
+            self.handle({"type": "user_message", "text": message, "_god": True})
+
+        threading.Thread(target=send, daemon=True).start()
+        return True
 
     def _verify_and_fix(self, answer: str, stats, workspace, force: bool = False) -> str:
         """The loop that makes "done" mean done (asked for: "loop engineering to ensure that the tasks are
@@ -1348,7 +1397,7 @@ class StdioServer:
                                 "tool or the project's test dependencies aren't installed.",
                                 checks.tail(output, 1500),
                                 [{"label": "Run the checks again", "message": "check again"},
-                                 {"label": "Install what's missing, then check", "message": "Install the project's test dependencies, then run its tests and fix anything that fails."}])
+                                 {"label": "Install what's missing, then check", "auto": True, "message": "Install the project's test dependencies, then run its tests and fix anything that fails."}])
                 break
             if round_number == checks.MAX_FIX_ROUNDS:
                 note = (f"✕ `{command}` still fails after {checks.MAX_FIX_ROUNDS} fix rounds. The last output:\n```\n"
@@ -1411,7 +1460,7 @@ class StdioServer:
             elif state == "failed":
                 self.emit("system_text", text=f"✕ Step {step.number} didn't work: {text}")
 
-        self._build_notes = []
+        self._build_notes, self._carried_notes = list(getattr(self, "_carried_notes", None) or []), []
 
         def run_step(step, task_text, parallel) -> RunResult:
             if self._cancel.is_set():
@@ -1541,6 +1590,8 @@ class StdioServer:
             return True
         if message_type == "user_message":
             text = str(message.get("text", "")).strip()
+            if not message.get("_god") and not text.startswith("/"):
+                self._god_recoveries = 0  # a request from the user: GodMode's recovery budget starts again
             image = _parse_image(message.get("image"))
             if not text:
                 self.emit("error", message="Empty message.")

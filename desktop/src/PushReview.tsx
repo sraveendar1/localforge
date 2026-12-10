@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 export type PushProposal = {
   id: number; automatic: boolean; branch: string; remote: string; protected: boolean;
   files: string[]; file_count: number; unpushed: string[]; new_branch: boolean; message: string;
+  identity?: { name: string; email: string; placeholder: boolean; use: { name: string; email: string } | null } | null;
 };
 
 const repoName = (remote: string) => remote.replace(/^https?:\/\/(www\.)?github\.com\//, "").replace(/\.git$/, "") || remote;
@@ -35,6 +36,19 @@ export function PushReview({ proposal, onConfirm, onCancel }: {
           </button>
         )}
       </div>
+      {proposal.identity && (
+        proposal.identity.use ? (
+          <div className="mt-1 text-xs text-mx-amber" data-testid="push-identity">
+            Your git settings sign commits as “{proposal.identity.name || "nobody"} &lt;{proposal.identity.email || "no email"}&gt;”, which looks like a placeholder,
+            so this commit is signed as your GitHub account, <b>{proposal.identity.use.name}</b>. To fix it for good, run in Terminal:
+            <code className="ml-1 select-all">git config --global user.name "Your Name"; git config --global user.email you@example-domain</code>
+          </div>
+        ) : (
+          <div className="mt-1 text-xs text-mx-muted" data-testid="push-identity">
+            Commits as {proposal.identity.name} &lt;{proposal.identity.email}&gt;{proposal.identity.placeholder ? " (looks like a placeholder: connect GitHub to sign as your account)" : ""}
+          </div>
+        )
+      )}
       {proposal.protected && (
         <div className="mt-1 text-xs text-mx-red" data-testid="push-main-warning">This updates {proposal.branch} on GitHub directly. Usually you'd push a branch and merge it with a pull request.</div>
       )}

@@ -331,3 +331,86 @@ def test_a_bare_godmode_switches_it(tmp_path):
         assert approvals.god_mode() is False
     finally:
         approvals.set_god_mode(False)
+
+
+def _settle(server, seconds=10):
+    import time
+
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        _wait(server)
+        time.sleep(0.2)
+        if not server.busy and not getattr(server, "_god_next", None):
+            _wait(server)
+            if not server.busy:
+                return
+
+
+def test_godmode_recovers_from_a_failure_by_itself_and_knows_what_failed(tmp_path):
+    """Reported: "even in god mode if there is a failure it is not picking up when there is a error";
+    asked for: "self aware of its state, perform the fix and move on"."""
+    from localforge import approvals
+    from localforge.orchestrator import OrchestrationError
+
+    seen = []
+
+    def run_fn(text, model, **kw):
+        kw["conversation"].plan_approved = True
+        seen.append(text)
+        if len(seen) == 1:
+            raise OrchestrationError("Stopped: the writer crashed on app.py.", stats=RunStats())
+        return RunResult(answer="Fixed and finished.", stats=RunStats())
+
+    server, out = _server(tmp_path, run_fn)
+    server.plan_first = False
+    approvals.set_god_mode(True)
+    try:
+        server.handle({"type": "user_message", "text": "build the app"})
+        _settle(server)
+    finally:
+        approvals.set_god_mode(False)
+    assert len(seen) == 2
+    assert "continue" in seen[1] and "the writer crashed on app.py" in seen[1]  # it knows what failed
+    assert not _events(out, "attention")  # no card to wait on
+    assert any("GodMode" in e.get("text", "") for e in _events(out, "system_text"))
+
+
+def test_godmode_gives_up_after_its_recoveries_and_shows_the_card(tmp_path):
+    from localforge import approvals
+    from localforge.orchestrator import OrchestrationError
+    from localforge.serve import GOD_MAX_RECOVERIES
+
+    calls = []
+
+    def run_fn(text, model, **kw):
+        kw["conversation"].plan_approved = True
+        calls.append(text)
+        raise OrchestrationError("Stopped: still broken.", stats=RunStats())
+
+    server, out = _server(tmp_path, run_fn)
+    server.plan_first = False
+    approvals.set_god_mode(True)
+    try:
+        server.handle({"type": "user_message", "text": "build the app"})
+        _settle(server, 20)
+    finally:
+        approvals.set_god_mode(False)
+    assert len(calls) == 1 + GOD_MAX_RECOVERIES  # bounded: never a loop
+    assert len(_events(out, "attention")) == 1
+
+
+def test_without_godmode_a_failure_waits_for_the_user(tmp_path):
+    from localforge.orchestrator import OrchestrationError
+
+    calls = []
+
+    def run_fn(text, model, **kw):
+        kw["conversation"].plan_approved = True
+        calls.append(text)
+        raise OrchestrationError("Stopped.", stats=RunStats())
+
+    server, out = _server(tmp_path, run_fn)
+    server.plan_first = False
+    server.handle({"type": "user_message", "text": "build the app"})
+    _settle(server)
+    assert len(calls) == 1 and len(_events(out, "attention")) == 1
