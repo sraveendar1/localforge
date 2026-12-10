@@ -137,5 +137,5 @@ def set_god_mode(on: bool) -> None:
 
 GOD_WARNING = (
     "GodMode is ON: every change, command, delete, push and download runs without asking, for this session. "
-    "Only use it in a project you can afford to lose or have pushed somewhere safe. Turn it off with /godmode off."
+    "Only use it in a project you can afford to lose or have pushed somewhere safe. Turn it off with /godmode (or /godmode off)."
 )

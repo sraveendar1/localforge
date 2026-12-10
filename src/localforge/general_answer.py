@@ -59,12 +59,15 @@ def _recent(messages: list[dict], limit: int = 6) -> str:
     return "\n".join(lines)
 
 
-def answer(question: str, conversation, dispatcher) -> tuple[str, str, int] | None:
-    """(answer, model, tokens) or None when it should go to the planner."""
+def answer(question: str, conversation, dispatcher, force: bool = False) -> tuple[str, str, int] | None:
+    """(answer, model, tokens) or None when it should go to the planner. `force` (/btw) asks whatever the
+    wording, even with automatic answers switched off."""
     from localforge.backends import BACKENDS
     from localforge.tools import NoFittingModelError
 
-    if not enabled() or not is_plain_question(question) or getattr(dispatcher, "installed", None) is None:
+    if not force and (not enabled() or not is_plain_question(question)):
+        return None
+    if getattr(dispatcher, "installed", None) is None:
         return None
     try:
         entry = dispatcher.resolve("general")

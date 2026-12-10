@@ -129,7 +129,7 @@ def _summary(answer: str) -> str:
     return text[:240] + ("…" if len(text) > 240 else "")
 
 
-def check(step: Step, result) -> str | None:
+def check(step: Step, result, root=None) -> str | None:
     """Why a step that *says* it's done isn't, or None. A small model will happily answer "Created
     greet.py" after the write failed; the step's own log is what counts: a problem it didn't recover
     from, or a file the step names that was never written."""
@@ -151,8 +151,26 @@ def check(step: Step, result) -> str | None:
     written = {f.get("path", "").rsplit("/", 1)[-1] for f in summary.get("files") or []}
     named = {f.rsplit("/", 1)[-1] for f in step.files if not f.startswith(("http", "www."))}
     if named and summary.get("delegations") is not None and not (named & written) and not summary.get("commands"):
+        # A step whose file is already there (from earlier work, or a plan worded as "Created x.py") and that
+        # found nothing to change is done; retrying it only made it answer the same thing four times
+        # (reported with a screenshot of "Step 1 of 5: Created src/market_data.py..." repeated).
+        if root is not None and all(_exists(root, f) for f in step.files if not f.startswith(("http", "www."))):
+            return None
         return f"it finished without writing {', '.join(sorted(named))}"
     return None
+
+
+def _exists(root, name: str) -> bool:
+    from pathlib import Path
+
+    base = Path(root)
+    if (base / name).is_file():
+        return True
+    leaf = name.rsplit("/", 1)[-1]  # a plan may name src/x.py as x.py, or the other way round
+    try:
+        return any(p.is_file() for p in base.rglob(leaf) if ".localforge" not in p.parts and "node_modules" not in p.parts)
+    except OSError:
+        return False
 
 
 _COMMAND_STEP = re.compile(r"`[^`]+`|^\s*(cd|git|run|npm|pnpm|yarn|pip|uv|pytest|make|cargo|go|docker)\b", re.IGNORECASE)
@@ -170,6 +188,7 @@ def run_plan(
     start_at: int = 1,
     done: list[StepResult] | None = None,
     max_parallel: int = MAX_PARALLEL,
+    root=None,
 ) -> tuple[list[StepResult], list[Step]]:
     """Build the plan from step `start_at`. `run_step(step, task_text, in_parallel)` runs one step
     and returns a RunResult (anything with `.answer`); an exception is a failure, retried once with
@@ -187,8 +206,9 @@ def run_plan(
         tried: list[str] = []
         total_rounds = 2 + MAX_RECOVERIES
         for tries in range(1, total_rounds + 1):
-            status(step, "in_progress", "" if tries == 1 else (f"trying again ({tries} of {total_rounds})" if tries <= 2 else
-                                                              f"diagnosing and trying another way ({tries - 2} of {MAX_RECOVERIES})"))
+            why = f" -- last time: {error[:200]}" if error else ""
+            status(step, "in_progress", "" if tries == 1 else (f"trying again ({tries} of {total_rounds}){why}" if tries <= 2 else
+                                                              f"diagnosing and trying another way ({tries - 2} of {MAX_RECOVERIES}){why}"))
             task = (step_task(plan, step, done, total, error) if tries <= 2
                     else recovery_task(plan, step, done, total, tried, tries - 2))
             try:
@@ -204,7 +224,7 @@ def run_plan(
                 ask = answer[len(NEEDS_USER):].strip()
                 status(step, "failed", ask)
                 return StepResult(step, False, error=ask, attempts=tries, tried=tried, needs_user=ask)
-            if (why := check(step, result)) is not None:
+            if (why := check(step, result, root)) is not None:
                 error = why
                 tried.append(why)
                 continue

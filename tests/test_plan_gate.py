@@ -304,3 +304,30 @@ def test_stop_mid_run_and_queued_items_can_be_sent_to_the_running_task(tmp_path)
     assert server._cancel.is_set()
     release.set()
     _wait(server)
+
+
+def test_a_request_for_more_work_sent_mid_task_is_queued_not_a_note():
+    """Reported: "Can you also the push the completed code to github" sent while a build ran became a note
+    for the running task and never showed in the Queue."""
+    from localforge.serve import classify_midrun
+
+    assert classify_midrun("Can you also the push the completed code to github") == "queue"
+    assert classify_midrun("also write the README") == "queue"
+    assert classify_midrun("and then add tests for the notifier") == "queue"
+    assert classify_midrun("use celsius please") == "note"
+    assert classify_midrun("stop") == "stop"
+
+
+def test_a_bare_godmode_switches_it(tmp_path):
+    import io
+    from localforge import approvals
+    from localforge.serve import StdioServer
+
+    server = StdioServer(tmp_path, "gpt-5", out=io.StringIO(), inp=io.StringIO(), scratch_root=tmp_path / "s")
+    try:
+        server.handle_godmode_command("")
+        assert approvals.god_mode() is True
+        server.handle_godmode_command("")
+        assert approvals.god_mode() is False
+    finally:
+        approvals.set_god_mode(False)

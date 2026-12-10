@@ -651,9 +651,9 @@ function App() {
             <div data-testid="queue-panel">
               {chat.pendingNotes.length > 0 && (
                 <div className="mb-2" data-testid="pending-notes">
-                  <p className="text-[11px] uppercase tracking-wide text-mx-muted">For the running task (read before its next step)</p>
+                  <p className="text-[11px] uppercase tracking-wide text-mx-muted">Sent to the running task</p>
                   <ul className="space-y-1 text-xs">
-                    {chat.pendingNotes.map((n, i) => <li key={i} className="break-words text-mx-mid">↳ {n}</li>)}
+                    {chat.pendingNotes.map((n, i) => <li key={i} className="break-words text-mx-mid">↳ {n.text} <span className="text-mx-muted">{n.read ? "· read" : "· waiting for its next step"}</span></li>)}
                   </ul>
                 </div>
               )}

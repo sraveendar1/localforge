@@ -761,6 +761,9 @@ def is_continuation(text: str) -> bool:
 _STOP = re.compile(r"^(please\s+)?(stop|cancel|abort|halt|never ?mind)\b[\w\s,.!']{0,30}$", re.I)
 _LATER = re.compile(r"^(later|after( that| this)?|next|queue( it)?|then)\b[:,]?\s*", re.I)
 MAX_STEER_WORDS = 40  # longer than this reads as a separate task, not a nudge
+# "Can you also push the code to GitHub", "and then write the README": more work, not a nudge for the
+# running task. Reported: such a message was sent to the running task as a note and never queued.
+_ALSO = re.compile(r"^(please\s+|ok(ay)?,?\s+)?((can|could|would|will) you\s+)?(please\s+)?(also|and also|and then|then also|in addition|additionally)\b", re.I)
 # A reply that starts like an approval but goes on ("yeah that works, but rename it"), and a mid-task
 # message with words that might mean stop or later: the rules can't tell, so the Decision model is asked.
 _APPROVAL_START = re.compile(r"^(please\s+)?(ok(ay)?|yes|yep|yeah|yup|sure|sounds good|looks good|lgtm|great|perfect|"
@@ -858,7 +861,7 @@ def classify_midrun(text: str, has_image: bool = False) -> str:
     t = text.strip()
     if _STOP.match(t):
         return "stop"
-    if has_image or _LATER.match(t) or len(t.split()) > MAX_STEER_WORDS:
+    if has_image or _LATER.match(t) or _ALSO.match(t) or len(t.split()) > MAX_STEER_WORDS:
         return "queue"
     return "note"
 
@@ -1401,7 +1404,8 @@ class StdioServer:
                 todos[step.number]["status"] = "completed" if state == "completed" else ("pending" if state == "failed" else "in_progress")
                 self._on_todos([todos[n] for n in sorted(todos)])
             if state == "in_progress":
-                self.emit("system_text", text=f"Step {step.number} of {len(steps)}: {step.title}")
+                # a retry says which attempt it is and why, instead of repeating the same line
+                self.emit("system_text", text=f"Step {step.number} of {len(steps)}: {step.title}" + (f" ({text})" if text else ""))
             elif state == "completed":
                 self.emit("system_text", text=f"✓ Step {step.number} done. {text}")
             elif state == "failed":
@@ -1421,7 +1425,7 @@ class StdioServer:
             return result
 
         try:
-            results, left = stepwise.run_plan(plan, run_step, show, is_cancel=lambda e: isinstance(e, Cancelled),
+            results, left = stepwise.run_plan(plan, run_step, show, is_cancel=lambda e: isinstance(e, Cancelled), root=workspace.root,
                                               start_at=start_at, done=done)
             self._build_notes = None
         except BaseException as exc:
@@ -1577,6 +1581,8 @@ class StdioServer:
                     self.handle_summary_command()
                 elif cmd == "/tell":
                     self.handle_tell_command(arg)
+                elif cmd == "/btw":
+                    self.handle_btw_command(arg)
                 elif cmd == "/why":
                     self.handle_why_command()
                 elif cmd == "/stream":
@@ -1963,6 +1969,8 @@ class StdioServer:
                 self.handle_summary_command()
             elif command == "/tell":
                 self.handle_tell_command("")
+            elif command == "/btw":
+                self.handle_btw_command("")
             elif command == "/why":
                 self.handle_why_command()
             elif command == "/stream":
@@ -3061,7 +3069,9 @@ class StdioServer:
 
     # Still answer when typed (old habits, scripts), but left off /help and the menu: each one duplicates
     # a button or another command (Auto-approve, Change models…, the Plan/Queue panels, /doctor, /models).
-    HIDDEN_COMMANDS = ("/installed", "/scan", "/auto", "/run", "/summary", "/why", "/stream", "/advanced-model")
+    # still answer when typed, but off the menu and /help: /tell is redundant now that any message sent while a
+    # task runs reaches it (asked for: "I think we can remove tell functionality")
+    HIDDEN_COMMANDS = ("/installed", "/scan", "/auto", "/run", "/summary", "/why", "/stream", "/advanced-model", "/tell")
 
     def handle_help_command(self, arg: str = "") -> None:
         commands = [
@@ -3081,9 +3091,9 @@ class StdioServer:
             {"name": "/budget <provider> <$|off>", "description": "Show or set a monthly limit for paid image generation"},
             {"name": "/help", "description": "Show this list of commands"},
             {"name": "/compact", "description": "Compact the conversation history"},
-            {"name": "/tell <note>", "description": "Append a note for the running task"},
             {"name": "/plan on|off", "description": "Propose a plan to approve before anything is built (on by default)"},
             {"name": "/branch <name>", "description": "Create a branch (or switch to one) and work on it, so main isn't touched"},
+            {"name": "/btw <question>", "description": "Ask your General model a side question; a running task keeps going"},
             {"name": "/godmode on|off", "description": "Skip every permission prompt for this session (dangerous: deletes and pushes too)"},
         ]
         self.emit("command_help", commands=commands)
@@ -3106,12 +3116,42 @@ class StdioServer:
         self.emit("summary", **summary)
 
     def handle_tell_command(self, arg: str):
+        """/tell <note>: a note for the running task, read before its next step."""
+        arg = arg.strip()
         if not arg:
-            self.emit("error", message="No note text provided.")
+            self.emit("system_text", text="You don't need /tell: just send your message while a task runs and it reaches "
+                                          "the task before its next step (or is queued if it's a new request).")
+        elif not self.busy:
+            self.emit("system_text", text="No task is running, so there's nothing to tell. Send it as a normal "
+                                          "message instead (or use /btw to ask the General model a side question).")
         else:
-            with self._notes_lock:
-                self._notes.append(arg)
-            self.emit("note_added", note=arg)
+            self._send_note(arg)
+
+    def handle_btw_command(self, arg: str):
+        """/btw <question>: a side question answered by the local General model in parallel, from what is
+        already known about the project. It never touches the running task or the conversation."""
+        question = arg.strip()
+        if not question:
+            self.emit("system_text", text="Type /btw followed by a question, e.g. “/btw which test command do we use?”. "
+                                          "Your General model answers it on the side; a running task keeps going.")
+            return
+        self.emit("system_text", text=f"btw: asking your General model: {question}")
+
+        def work() -> None:
+            from localforge import general_answer
+
+            try:
+                got = general_answer.answer(question, self.conversation, self._local_dispatcher(), force=True)
+            except Exception:  # noqa: BLE001 - a side question never breaks anything
+                got = None
+            if got is None:
+                self.emit("system_text", text="btw: your General model couldn't answer that from what it knows (or no local "
+                                              "General model is installed). Ask it as a normal message for a full look.")
+                return
+            text, model, _tokens = got
+            self.emit("system_text", text=f"btw ({model}): {text}")
+
+        threading.Thread(target=work, daemon=True).start()
 
     def handle_why_command(self):
         with self._pending_lock:
@@ -3123,11 +3163,13 @@ class StdioServer:
             self.emit("why", lines=lines)
 
     def handle_godmode_command(self, arg: str):
-        """/godmode on|off: "dangerously skip permissions" for this session. Never saved."""
+        """/godmode [on|off]: "dangerously skip permissions" for this session. Never saved. Bare: switch."""
         arg = arg.strip().lower()
         if arg not in ("on", "off", ""):
             self.emit("error", message="Usage: /godmode on or /godmode off.")
             return
+        if not arg:
+            arg = "off" if approvals.god_mode() else "on"  # a bare /godmode switches it, like /auto
         if arg:
             approvals.set_god_mode(arg == "on")
             if arg == "on" and self._pending:

@@ -60,3 +60,43 @@ def test_the_general_model_can_hand_the_question_to_the_planner():
 def test_a_request_for_a_change_or_no_installed_model_goes_straight_to_the_planner():
     assert _run("Can you add caching?", "x")[2]
     assert _run("What does it do?", "x", installed=set())[2]
+
+
+def _server(tmp_path):
+    import io
+    from localforge.serve import StdioServer
+
+    out = io.StringIO()
+    return StdioServer(tmp_path, "gpt-5", out=out, inp=io.StringIO(), scratch_root=tmp_path / "s"), out
+
+
+def _texts(out):
+    import json
+    return [json.loads(l).get("text", "") for l in out.getvalue().splitlines() if l.strip() and '"system_text"' in l]
+
+
+def test_btw_asks_the_general_model_on_the_side(tmp_path, monkeypatch):
+    import time
+    server, out = _server(tmp_path)
+    monkeypatch.setattr(general_answer, "answer", lambda q, conv, disp, force=False: ("It uses pytest.", "gemma3:12b", 5) if force else None)
+    monkeypatch.setattr(server, "_local_dispatcher", lambda: object())
+    server.handle_btw_command("which test command do we use")
+    for _ in range(50):
+        if any(t.startswith("btw (gemma3:12b)") for t in _texts(out)):
+            break
+        time.sleep(0.05)
+    assert "btw (gemma3:12b): It uses pytest." in _texts(out)
+    assert server.conversation.messages == []  # a side question leaves the conversation alone
+    server.handle_btw_command("")
+    assert "Type /btw followed by a question" in _texts(out)[-1]
+
+
+def test_tell_says_what_to_do_instead_of_failing(tmp_path, monkeypatch):
+    server, out = _server(tmp_path)
+    server.handle_tell_command("")
+    assert "You don't need /tell" in _texts(out)[-1]
+    server.handle_tell_command("use celsius")
+    assert "No task is running" in _texts(out)[-1]
+    monkeypatch.setattr(type(server), "busy", property(lambda self: True))
+    server.handle_tell_command("use celsius")
+    assert server._notes == ["use celsius"] and "Sent to the running task" in _texts(out)[-1]

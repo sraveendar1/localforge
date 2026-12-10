@@ -113,3 +113,21 @@ def test_an_empty_tool_calls_reply_is_not_an_answer():
     steps = stepwise.parse("**Steps:**\n1. Check things")
     assert "empty reply" in stepwise.check(steps[0], _result('{"tool_calls": []}', commands=False))
     assert "empty reply" in stepwise.check(steps[0], _result("", commands=False))
+
+
+def test_a_step_whose_file_already_exists_is_done_without_rewriting_it(tmp_path):
+    """Reported with a screenshot: "Step 1 of 5: Created src/market_data.py..." shown again and again. The plan
+    named files that already existed; the step found nothing to change, and the check sent it back four times."""
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "market_data.py").write_text("x = 1\n")
+    plan = "**Steps:**\n1. Created src/market_data.py with the data fetchers\n2. Write src/new.py"
+    statuses = []
+
+    def run_step(step, text, parallel):
+        return _result("market_data.py already has everything this step needs", commands=False)
+
+    results, left = stepwise.run_plan(plan, run_step, lambda s, state, t: statuses.append((s.number, state, t)), root=tmp_path)
+    assert results[0].ok and results[0].attempts == 1
+    assert not results[1].ok  # src/new.py doesn't exist and wasn't written: still not done
+    retries = [t for n, state, t in statuses if n == 2 and state == "in_progress" and t]
+    assert retries and "last time: it finished without writing new.py" in retries[0]  # each retry says why

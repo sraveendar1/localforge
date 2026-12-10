@@ -18,9 +18,9 @@ export const SLASH_COMMANDS: { name: string; description: string }[] = [
   { name: "/budget", description: "Show or set a monthly limit for paid image generation" },
   { name: "/help", description: "Show this list of commands" },
   { name: "/compact", description: "Compact the conversation history" },
-  { name: "/tell", description: "Append a note for the running task" },
   { name: "/plan", description: "Propose a plan to approve before building (on|off)" },
   { name: "/branch", description: "Create a branch (or switch to one) and work on it" },
+  { name: "/btw", description: "Ask your General model a side question while a task runs" },
   { name: "/godmode", description: "Skip every permission prompt for this session (on|off, dangerous)" },
 ];
 

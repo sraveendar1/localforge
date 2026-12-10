@@ -182,7 +182,7 @@ export type ChatState = {
   memory: MemoryState;
   scratchFiles: ScratchFile[];
   queue: string[];  // New queue field
-  pendingNotes: string[];  // sent to the running task, not read by it yet
+  pendingNotes: { text: string; read: boolean }[];  // sent to the running task this run; read = it has seen it
   planPending: boolean;  // a proposed plan is on screen waiting to be approved
   streamOutput: boolean;  // New ChatState field
   upgrade: UpgradeState;
@@ -518,9 +518,9 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
     case "approval_auto":
       return addItem(state, { kind: "note", text: `Auto-approved: ${ev.title}` });
     case "run_finished":
-      return withStats(updateAssistant({ ...state, running: false, status: "", planPending: !!ev.plan_pending }, m => ({ ...(ev.answer ? { ...m, text: String(ev.answer) } : m), plan: !!ev.plan_pending })), ev.stats);
+      return withStats(updateAssistant({ ...state, running: false, status: "", planPending: !!ev.plan_pending, pendingNotes: state.pendingNotes.filter(n => !n.read) }, m => ({ ...(ev.answer ? { ...m, text: String(ev.answer) } : m), plan: !!ev.plan_pending })), ev.stats);
     case "run_cancelled":
-      return addItem({ ...state, running: false, status: "", approvals: [] }, { kind: "note", text: "Stopped." });
+      return addItem({ ...state, running: false, status: "", approvals: [], pendingNotes: state.pendingNotes.filter(n => !n.read) }, { kind: "note", text: "Stopped." });
     case "error":
       return withStats(addError({ ...state, running: false, approvals: [] }, String(ev.message ?? "error"), ev.detail ? String(ev.detail) : undefined), ev.stats);
     case "god_mode":
@@ -562,10 +562,11 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
       return addSystemMessage(state, summaryText);
     }
     case "note_added":
-      return addSystemMessage({ ...state, pendingNotes: [...state.pendingNotes, String(ev.note ?? "")] }, `Note queued for the running task: ${String(ev.note ?? "")}`);
+      return addSystemMessage({ ...state, pendingNotes: [...state.pendingNotes, { text: String(ev.note ?? ""), read: false }] }, `Note queued for the running task: ${String(ev.note ?? "")}`);
     case "note_delivered": {
-      const i = state.pendingNotes.indexOf(String(ev.note ?? ""));
-      return i < 0 ? state : { ...state, pendingNotes: state.pendingNotes.filter((_, j) => j !== i) };
+      // kept on the Queue panel (marked read) until the task ends, so what was sent stays visible
+      const i = state.pendingNotes.findIndex(n => n.text === String(ev.note ?? "") && !n.read);
+      return i < 0 ? state : { ...state, pendingNotes: state.pendingNotes.map((n, j) => (j === i ? { ...n, read: true } : n)) };
     }
     case "why": {
       const lines = Array.isArray(ev.lines) ? ev.lines.map(String) : [String(ev.lines ?? "Nothing pending.")];

@@ -44,7 +44,6 @@ SLASH_HELP = """[bold]Commands:[/bold]
   /summary          what's happening now: which model is doing what, the plan, the queue
   /queue            drop tasks waiting behind the current one (/queue clear)
   /stop             stop the running task
-  /tell <note>      add a note to the running task
   /usage            token usage for the last task and this session
   /setup            one-time interactive setup
   /doctor           check everything's configured correctly (includes detected hardware)
