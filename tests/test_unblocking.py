@@ -335,3 +335,23 @@ def test_rounds_of_only_failures_make_the_model_diagnose_and_the_task_goes_on():
     assert "another way" in result.answer
     recovery = [m for m in conv.messages if m["role"] == "user" and str(m.get("content", "")).startswith(orch.RECOVERY_PREFIX)]
     assert len(recovery) == 1 and "WHY" in recovery[0]["content"] and "original request" in recovery[0]["content"]
+
+
+def test_a_model_the_user_chose_is_never_swapped_for_another_installed_one(monkeypatch):
+    """Reported with a screenshot: Coding was claude-sonnet-5, Sonnet's attempts failed, and an installed
+    qwen3-coder:30b wrote the files instead. A chosen model is retried as itself."""
+    from localforge import delegate_target
+
+    coder = ModelEntry(name="qwen3-coder:30b", modality="coding", runtime="ollama", min_vram_gb=0, min_ram_gb=8, disk_gb=18, quality_tier=4)
+    small = ModelEntry(name="qwen2.5-coder:7b", modality="coding", runtime="ollama", min_vram_gb=0, min_ram_gb=8, disk_gb=5, quality_tier=1)
+    d = Dispatcher(_hw(), catalog=[coder, small], installed={coder.name, small.name})
+    sonnet = ModelEntry(name="claude-sonnet-5", modality="coding", runtime="cli", provider="anthropic",
+                        min_vram_gb=0, min_ram_gb=0, disk_gb=0, quality_tier=0)
+    monkeypatch.setenv(delegate_target.TARGET_ENV_VARS["coding"], "cli:anthropic:claude-sonnet-5")
+    assert d._retry_candidate("coding", sonnet) is None
+    monkeypatch.setenv(delegate_target.TARGET_ENV_VARS["coding"], "ollama:qwen2.5-coder:7b")
+    assert d._retry_candidate("coding", small) is None  # a pinned local model too
+    monkeypatch.delenv(delegate_target.TARGET_ENV_VARS["coding"])
+    other = ModelEntry(name="other-coder:7b", modality="coding", runtime="ollama", min_vram_gb=0, min_ram_gb=8, disk_gb=5, quality_tier=1)
+    auto = Dispatcher(_hw(), catalog=[small, other], installed={small.name, other.name})
+    assert auto._retry_candidate("coding", small).name == "other-coder:7b"  # automatic may still try another

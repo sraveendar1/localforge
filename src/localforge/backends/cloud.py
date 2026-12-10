@@ -77,9 +77,9 @@ class CloudApiBackend:
 class CloudCliBackend:
     """Runs a delegate task through a provider's logged-in CLI (the same
     subscription the orchestrator itself may already be using), reusing
-    cli_transport.complete() with an empty tool list -- there's nothing to
-    call, just instructions to follow and content to write, exactly the
-    JSON-decision "final_answer" path local/CLI orchestrators already use."""
+    cli_transport.complete(plain=True): there's nothing to call, just
+    instructions to follow and content to write, and the reply is taken as
+    written (no JSON wrapper around a whole file)."""
 
     def ensure_available(self, model_name: str, on_progress: object = None, provider: str | None = None) -> None:
         if provider and not cli_transport.available(provider):
@@ -90,10 +90,12 @@ class CloudCliBackend:
         provider: str | None = None, **kwargs,
     ) -> BackendResult:
         messages = [
-            {"role": "system", "content": prompt},
-            {"role": "user", "content": "Proceed."},
+            {"role": "system", "content": "You are writing for a software project. Do exactly what the task asks and "
+                                          "reply in the format it asks for (plain text, not JSON)."},
+            {"role": "user", "content": prompt},
         ]
-        response = cli_transport.complete(provider, messages, tools=[], model=model_name, on_text=on_token)
+        # plain: the reply is the file/text itself, never wrapped in the orchestrator's JSON protocol
+        response = cli_transport.complete(provider, messages, tools=[], model=model_name, plain=True)
         message = response.choices[0].message
         content = message.content or ""
         return {

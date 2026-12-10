@@ -100,8 +100,8 @@ class TestCloudCliBackend:
     def test_generate_reuses_cli_transport_complete_with_no_tools(self, monkeypatch):
         captured = {}
 
-        def fake_complete(provider, messages, tools, timeout=600.0, model=None, on_text=None):
-            captured.update(provider=provider, messages=messages, tools=tools, model=model)
+        def fake_complete(provider, messages, tools, timeout=600.0, model=None, on_text=None, plain=False):
+            captured.update(provider=provider, messages=messages, tools=tools, model=model, plain=plain)
             usage = cli_transport._Usage(completion_tokens=17)
             msg = cli_transport._Message(content="delegated content", tool_calls=None)
             choice = types.SimpleNamespace(message=msg)
@@ -114,8 +114,29 @@ class TestCloudCliBackend:
         assert captured["provider"] == "anthropic"
         assert captured["tools"] == []
         assert captured["model"] == "claude-haiku-4-5-20251001"
-        assert captured["messages"][0] == {"role": "system", "content": "write this file"}
+        assert captured["messages"][-1] == {"role": "user", "content": "write this file"}
+        assert captured["plain"] is True  # the file comes back as written, never inside a JSON string
         assert result["content"] == "delegated content"
         assert result["tokens"] == 17
         assert result["cost_usd"] == 0.0
         assert result["notional_cost_usd"] == 0.004
+
+
+def test_plain_mode_returns_a_file_with_backslashes_exactly_as_written(monkeypatch, tmp_path):
+    """Reported: a paid writer over a CLI login kept failing "syntax error, even after a second try". The file
+    was inside a JSON string; a regex like \\d broke the escaping. In plain mode the reply is the file itself."""
+    code = 'import re\nPAT = re.compile(r"^\\d{4}-\\d{2}$")\nprint("a\\tb")\n'
+    reply = f"```python\n{code}```\nNOTES: none"
+    monkeypatch.setattr(cli_transport, "available", lambda provider: True)
+    seen = {}
+
+    def run(cmd, input, **kw):
+        seen["cmd"], seen["input"] = cmd, input
+        import json as _json
+        return types.SimpleNamespace(returncode=0, stdout=_json.dumps({"type": "result", "result": reply}), stderr="")
+
+    monkeypatch.setattr(cli_transport.subprocess, "run", run)
+    out = cli_transport.complete("anthropic", [{"role": "system", "content": "sys"}, {"role": "user", "content": "write x.py"}],
+                                 tools=[], plain=True)
+    assert out.choices[0].message.content == reply
+    assert "final_answer" not in seen["input"] and "tool_calls" not in " ".join(seen["cmd"]) + seen["input"]

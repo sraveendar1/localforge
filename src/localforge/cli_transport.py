@@ -527,19 +527,33 @@ def complete(
     timeout: float = 600.0,
     model: str | None = None,
     on_text=None,
+    plain: bool = False,
 ) -> CLIResponse:
     """Run one orchestration turn through the provider's logged-in CLI, on
     `model` if given (otherwise the CLI's own default model). With `on_text`
     and a CLI that can stream, the final answer's text is passed on as it's
-    written."""
+    written.
+
+    `plain=True` is for a writer (a paid model writing a file or text for a delegate task): no JSON
+    reply protocol and no tool list, and the reply comes back exactly as written. Wrapping a whole
+    source file inside a JSON string made every newline, quote and backslash an escape the model had
+    to get right; a regex or an escape sequence in the code broke it, and the file was then refused as
+    "a syntax error, even after a second try" (reported with a screenshot)."""
     spec = _spec(provider)
     if not available(provider):
         raise CLINotAvailableError(requirements_message(provider))
 
-    streaming = on_text is not None and bool(spec.get("stream_args"))
+    streaming = on_text is not None and bool(spec.get("stream_args")) and not plain
     output_args = spec["stream_args"] if streaming else spec.get("json_args", [])
     cmd = [spec["command"], *spec["headless_args"], *spec.get("isolation_args", []), *output_args]
-    if spec.get("system_prompt_flag"):
+    if plain:
+        system_prompt = "\n\n".join(content_blocks.text_of(m.get("content")) for m in messages if m.get("role") == "system")
+        prompt = "\n\n".join(content_blocks.text_of(m.get("content")) for m in messages if m.get("role") != "system")
+        if spec.get("system_prompt_flag"):
+            cmd += [spec["system_prompt_flag"], system_prompt]
+        else:
+            prompt = f"{system_prompt}\n\n{prompt}"
+    elif spec.get("system_prompt_flag"):
         system_prompt, prompt = _render_split(messages, tools)
         cmd += [spec["system_prompt_flag"], system_prompt]
     else:
@@ -621,5 +635,5 @@ def complete(
 
     raw, usage, notional_cost = _unwrap_envelope(proc.stdout.strip(), spec)
 
-    message = message_from_reply(raw)
+    message = _Message(content=raw, tool_calls=None) if plain else message_from_reply(raw)
     return CLIResponse(choices=[_Choice(message=message)], usage=usage, notional_cost_usd=notional_cost)

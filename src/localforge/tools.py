@@ -841,6 +841,11 @@ class Dispatcher:
         highest quality_tier among the alternatives, on a one-off basis
         that never changes `resolve()`'s cached pick for the rest of the run.
         """
+        # A model the user chose for this role (a paid one, or a local one they pinned) is never swapped
+        # for another: reported with a screenshot, where Coding was claude-sonnet-5 and an installed
+        # qwen3-coder:30b wrote files after Sonnet's attempts failed. The retry uses the chosen model again.
+        if current.runtime in ("api", "cli") or delegate_target.get(modality).kind != "auto":
+            return None
         alternatives = [c for c in candidates(modality, self.hardware, self.catalog, self.installed) if c.name != current.name]
         if self.installed is not None:
             # A retry is not worth a surprise multi-GB download; with nothing
