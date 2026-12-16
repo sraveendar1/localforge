@@ -1,20 +1,23 @@
 // Listen mode: hands-free voice for Wednesday (asked for: "I will launch Wednesday and say listen mode on,
-// and the key word is hey wednesday"; send automatically; speak short replies; approvals stay click-only).
+// and the key word is hey wednesday", then "just say Wednesday and not Hey Wednesday"; send automatically;
+// speak short replies; approvals stay click-only).
 // This file is the pure part -- what a heard phrase means and what gets read aloud -- kept apart from the
 // microphone so it can be tested on its own (scripts/check-listen.mjs).
 
 export type Heard =
   | { kind: "on" }                 // "listen mode on"
   | { kind: "off" }                // "listen mode off", "stop listening"
-  | { kind: "stop" }               // "hey wednesday, stop": stop the running task
-  | { kind: "wake" }               // "hey wednesday" alone: the request comes next
+  | { kind: "stop" }               // "Wednesday, stop": stop the running task
+  | { kind: "wake" }               // "Wednesday" alone: the request comes next
   | { kind: "command"; text: string }
-  | { kind: "approve_by_voice" }   // "hey wednesday, allow it": refused, review cards are click-only
+  | { kind: "approve_by_voice" }   // "Wednesday, allow it": refused, review cards are click-only
   | { kind: "ignore" };
 
 // Speech recognition often writes the name wrong; these all count.
 const NAME = "(?:wednesday|wensday|wendsday|wednes day|whens day|when's day|wednesdays)";
-const WAKE = new RegExp(`\\b(?:hey|hi|hay|ok|okay|a|hey there)[\\s,.!]*${NAME}\\b[\\s,.!:]*`, "i");
+// The wake word is the name at the START of a phrase ("Wednesday, open Safari"); "hey"/"ok" before it is
+// fine. Anywhere else ("let's meet on Wednesday") it's ordinary talk and ignored.
+const WAKE = new RegExp(`^(?:(?:hey|hi|hay|ok|okay|so|um|uh)[\\s,.!]*)?${NAME}\\b[\\s,.!:?]*`, "i");
 const ON = /\blisten(?:ing)? mode on\b|\bstart listening\b|\bturn on listen(?:ing)? mode\b/i;
 const OFF = /\blisten(?:ing)? mode off\b|\bstop listening\b|\bturn off listen(?:ing)? mode\b/i;
 const STOP = /^(?:please\s+)?(?:stop|cancel|abort|halt|never ?mind)(?:\s+(?:it|that|now|the task))?[\s.!]*$/i;

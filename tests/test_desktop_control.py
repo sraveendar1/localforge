@@ -377,4 +377,4 @@ def test_listen_command_tells_the_app_to_switch_listen_mode(tmp_path):
     server.handle({"type": "user_message", "text": "/listen off"})
     events = [json.loads(line) for line in out.getvalue().splitlines() if line.strip()]
     assert [e["enabled"] for e in events if e["type"] == "listen_mode"] == [True, False]
-    assert any("Hey Wednesday" in e.get("text", "") for e in events if e["type"] == "system_text")
+    assert any("say “Wednesday”" in e.get("text", "") for e in events if e["type"] == "system_text")

@@ -12,22 +12,26 @@ test("switching listen mode on and off", () => {
   assert.ok(isListenModeOn("listen mode on") && !isListenModeOn("hey wednesday open safari"));
 });
 
-test("only phrases with the wake word are requests", () => {
-  assert.deepEqual(parseHeard("Hey Wednesday, open Safari and search for pink cameras"), { kind: "command", text: "Open Safari and search for pink cameras" });
-  assert.deepEqual(parseHeard("hey wensday scroll down"), { kind: "command", text: "Scroll down" });
+test("only phrases that start with the name are requests", () => {
+  assert.deepEqual(parseHeard("Wednesday, open Safari and search for pink cameras"), { kind: "command", text: "Open Safari and search for pink cameras" });
+  assert.deepEqual(parseHeard("Wednesday open notes"), { kind: "command", text: "Open notes" });
+  assert.deepEqual(parseHeard("Hey Wednesday, scroll down"), { kind: "command", text: "Scroll down" });  // still works
+  assert.deepEqual(parseHeard("wensday scroll down"), { kind: "command", text: "Scroll down" });
   assert.equal(parseHeard("I was talking to my friend about Safari").kind, "ignore");
-  assert.equal(parseHeard("Wednesday is my favourite day").kind, "ignore");
+  assert.equal(parseHeard("let's meet on Wednesday").kind, "ignore");
+  assert.equal(parseHeard("next Wednesday open the shop").kind, "ignore");
 });
 
 test("the wake word alone waits for the request", () => {
-  assert.equal(parseHeard("Hey Wednesday.").kind, "wake");
+  assert.equal(parseHeard("Wednesday.").kind, "wake");
+  assert.equal(parseHeard("Wednesday?").kind, "wake");
   assert.deepEqual(parseHeard("add it to the cart", true), { kind: "command", text: "Add it to the cart" });
 });
 
 test("stop works by voice, approving doesn't", () => {
-  assert.equal(parseHeard("hey wednesday stop").kind, "stop");
-  assert.equal(parseHeard("hey wednesday, cancel that").kind, "stop");
-  assert.equal(parseHeard("hey wednesday allow it").kind, "approve_by_voice");
+  assert.equal(parseHeard("wednesday stop").kind, "stop");
+  assert.equal(parseHeard("Wednesday, cancel that").kind, "stop");
+  assert.equal(parseHeard("Wednesday allow it").kind, "approve_by_voice");
   assert.equal(parseHeard("yes", true).kind, "approve_by_voice");
 });
 

@@ -299,7 +299,7 @@ function App() {
     send({ type: "user_message", text });
   }
 
-  // Listen mode: "Hey Wednesday, ..." is sent as if typed; the reply to a spoken request is read aloud.
+  // Listen mode: "Wednesday, ..." is sent as if typed; the reply to a spoken request is read aloud.
   const voiceTurn = useRef(false);
   const listen = useListenMode({
     onCommand: text => {

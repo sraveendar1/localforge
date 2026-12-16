@@ -2,4 +2,4 @@
 directed by a frontier model of your choice.
 """
 
-__version__ = "20261216.3"
+__version__ = "20261216.4"

@@ -1,4 +1,4 @@
-// Listen mode: Wednesday listens for "Hey Wednesday", sends what follows by itself, and reads short replies
+// Listen mode: Wednesday listens for its name ("Wednesday, open Safari"), sends what follows by itself, and reads short replies
 // aloud. Two steps: open Wednesday, say "listen mode on" (or click the Listen button). Off again by saying
 // "listen mode off", clicking the badge, or /listen off. Approvals stay click-only (a voice can be misheard,
 // or come from a video playing). What a phrase means lives in listenMode.ts; this is the microphone part.
@@ -10,7 +10,7 @@ import { parseHeard, isListenModeOn, speakable, VOICE_APPROVAL_REFUSED } from ".
 
 export type ListenState = "off" | "armed" | "on" | "awaiting";
 const AT_LAUNCH = "wednesday.listenAtLaunch";
-const AWAIT_MS = 8000;  // after a bare "Hey Wednesday", how long the next phrase counts as the request
+const AWAIT_MS = 8000;  // after a bare "Wednesday", how long the next phrase counts as the request
 
 type Recognizer = {
   lang: string; continuous: boolean; interimResults: boolean;
@@ -75,7 +75,7 @@ export function useListenMode({ onCommand, onStop }: { onCommand: (text: string)
   const heard = useCallback((phrase: string) => {
     const now = stateRef.current;
     if (now === "armed") {  // at launch only "listen mode on" does anything
-      if (isListenModeOn(phrase)) { go("on"); speak("Listening. Say Hey Wednesday, then what you want."); }
+      if (isListenModeOn(phrase)) { go("on"); speak("Listening. Say Wednesday, then what you want."); }
       return;
     }
     const meaning = parseHeard(phrase, now === "awaiting");
@@ -146,7 +146,7 @@ export function useListenMode({ onCommand, onStop }: { onCommand: (text: string)
       if (!makeRecognizer()) { setError("Voice isn't available in this window. Use the system's dictation (press Fn twice) instead."); return; }
       save(AT_LAUNCH, true); setAtLaunch(true);  // from now on, "listen mode on" works right after launch
       go("on");
-      speak("Listening. Say Hey Wednesday, then what you want.");
+      speak("Listening. Say Wednesday, then what you want.");
     } else {
       go(load(AT_LAUNCH) ? "armed" : "off");
       speak("Listen mode off.");
@@ -166,7 +166,7 @@ export function ListenBadge({ listen }: { listen: Listen }) {
   if (listen.state === "on" || listen.state === "awaiting") {
     return (
       <button data-testid="listen-badge" className={base + "border-mx-green bg-mx-panel2 text-mx-bright"} onClick={() => listen.setOn(false)}
-        title="Listen mode is on: say “Hey Wednesday”, then what you want. Click (or say “listen mode off”) to stop listening.">
+        title="Listen mode is on: say “Wednesday”, then what you want. Click (or say “listen mode off”) to stop listening.">
         <span className="text-mx-red">●</span> {listen.state === "awaiting" ? "Yes?…" : "Listening"}
       </button>
     );
@@ -185,7 +185,7 @@ export function ListenBadge({ listen }: { listen: Listen }) {
   }
   return (
     <button data-testid="listen-button" className={base + "border-mx-dim bg-mx-panel2 text-mx-green hover:border-mx-mid hover:text-mx-bright"} onClick={() => listen.setOn(true)}
-      title="Listen mode: say “Hey Wednesday”, then what you want; it's sent by itself and short replies are read aloud. Approvals stay click-only.">
+      title="Listen mode: say “Wednesday”, then what you want; it's sent by itself and short replies are read aloud. Approvals stay click-only.">
       🎙 Listen
     </button>
   );

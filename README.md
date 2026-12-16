@@ -483,15 +483,15 @@ up-to-date command-by-command coverage table.
 ### Talking to Wednesday (listen mode)
 
 Two steps: open Wednesday, then click **🎙 Listen** in the top bar or say **“listen mode on”**. From then
-on, start each request with **“Hey Wednesday”**: *“Hey Wednesday, open Safari and search for pink
-cameras.”* What follows the wake word is sent by itself (it appears in the chat as if typed), and short
-replies are read aloud with the Mac's own voice (code and links are left out). Saying “Hey Wednesday”
-alone gets a “Yes?”, and the next thing you say is the request. Talk that doesn't start with the wake word
-is ignored.
+on, start each request with **“Wednesday”**: *“Wednesday, open Safari and search for pink cameras.”*
+What follows the name is sent by itself (it appears in the chat as if typed), and short replies are read
+aloud with the Mac's own voice (code and links are left out). Saying “Wednesday” alone gets a “Yes?”,
+and the next thing you say is the request. The name only counts at the start of what you say: “let's meet
+on Wednesday” is ignored, and so is anything without it. (“Hey Wednesday” works too.)
 
-- **Stop a task:** “Hey Wednesday, stop”.
+- **Stop a task:** “Wednesday, stop”.
 - **Approvals stay click-only.** When Wednesday needs your OK it says so out loud, but you answer by
-  clicking **Allow once** or **Cancel**; “Hey Wednesday, allow it” is refused. A voice can be misheard,
+  clicking **Allow once** or **Cancel**; “Wednesday, allow it” is refused. A voice can be misheard,
   or come from a video playing.
 - **Turn listen mode off:** say **“listen mode off”** (or “stop listening”), click the red **● Listening**
   badge, or type `/listen off`. Wednesday then listens only for “listen mode on”, so the two steps work
