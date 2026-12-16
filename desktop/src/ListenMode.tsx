@@ -1,12 +1,12 @@
 // Listen mode: Wednesday listens for its name ("Wednesday, open Safari"), sends what follows by itself, and reads short replies
 // aloud. Two steps: open Wednesday, say "listen mode on" (or click the Listen button). Off again by saying
 // "listen mode off", clicking the badge, or /listen off. Approvals stay click-only (a voice can be misheard,
-// or come from a video playing). What a phrase means lives in listenMode.ts; this is the microphone part.
+// or come from a video playing). What a phrase means lives in voicePhrases.ts; this is the microphone part.
 //
 // At launch, once listen mode has been used, Wednesday listens only for "listen mode on" ("armed"), so the
 // two steps work by voice from then on; the badge's ✕ (or "Don't listen at launch") stops that.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { parseHeard, isListenModeOn, speakable, VOICE_APPROVAL_REFUSED } from "./listenMode";
+import { parseHeard, isListenModeOn, speakable, VOICE_APPROVAL_REFUSED } from "./voicePhrases";
 
 export type ListenState = "off" | "armed" | "on" | "awaiting";
 const AT_LAUNCH = "wednesday.listenAtLaunch";

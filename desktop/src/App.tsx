@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ListenBadge, useListenMode } from "./ListenMode";
-import { approvalPrompt, parseHeard } from "./listenMode";
+import { approvalPrompt, parseHeard } from "./voicePhrases";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { ask, open } from "@tauri-apps/plugin-dialog";

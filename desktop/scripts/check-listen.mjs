@@ -1,8 +1,8 @@
-// Checks listen mode's pure logic (src/listenMode.ts) with Node's own test runner:
+// Checks listen mode's pure logic (src/voicePhrases.ts) with Node's own test runner:
 //   node --experimental-strip-types --test scripts/check-listen.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseHeard, isListenModeOn, speakable, approvalPrompt } from "../src/listenMode.ts";
+import { parseHeard, isListenModeOn, speakable, approvalPrompt } from "../src/voicePhrases.ts";
 
 test("switching listen mode on and off", () => {
   assert.equal(parseHeard("Listen mode on").kind, "on");
