@@ -2,7 +2,7 @@
 (reported: "if there's an issue the overall process stops, so I need some
 check/loop to ensure the task is completed; hopefully AGENTS.md captures it").
 
-Before a final answer ends the task, localforge checks: is every plan item
+Before a final answer ends the task, wednesday checks: is every plan item
 done, were changed files checked since (the project's tests, per AGENTS.md's
 "Definition of done"), and did the answer give up on something? What's
 missing goes back to the orchestrator, at most MAX_COMPLETION_CHECKS times.
@@ -12,9 +12,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-import localforge.orchestrator as orch
-from localforge import brief, memory
-from localforge.hardware import HardwareProfile
+import wednesday.orchestrator as orch
+from wednesday import brief, memory
+from wednesday.hardware import HardwareProfile
 
 
 def _hw():
@@ -169,7 +169,7 @@ def test_listing_a_changed_folder_counts_as_checking_it():
 
 def test_a_local_planner_keeps_one_context_size_while_the_prompt_grows():
     # Ollama reloads the whole model whenever num_ctx changes; sizes come in fixed steps.
-    from localforge import local_transport as lt
+    from wednesday import local_transport as lt
     sizes = {lt.window_for(n, 65536) for n in range(3000, 8000, 250)}
     assert sizes == {lt.MIN_NUM_CTX}
     assert lt.window_for(lt.MIN_NUM_CTX + 1, 65536) == lt.MIN_NUM_CTX * 2
@@ -198,7 +198,7 @@ def test_an_older_brief_falls_back_to_running_and_testing():
 
 
 def test_a_transient_orchestrator_failure_gets_three_tries_with_growing_waits(monkeypatch):
-    from localforge import cli_transport
+    from wednesday import cli_transport
 
     waits = []
     monkeypatch.setattr(orch.time, "sleep", waits.append)
@@ -217,7 +217,7 @@ def test_a_transient_orchestrator_failure_gets_three_tries_with_growing_waits(mo
 
 
 def test_it_still_stops_after_three_failed_tries(monkeypatch):
-    from localforge import cli_transport
+    from wednesday import cli_transport
 
     monkeypatch.setattr(orch.time, "sleep", lambda s: None)
     with patch.object(

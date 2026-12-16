@@ -1,6 +1,6 @@
 """stepwise.py: reading an approved plan's steps and grouping the independent ones."""
 
-from localforge import stepwise
+from wednesday import stepwise
 
 PLAN = """## Proposed plan
 **Goal:** x
@@ -56,8 +56,8 @@ def test_a_failed_step_is_retried_once_with_its_error_then_stops_the_build():
 
 
 def _result(answer="ok", commands=True):
-    from localforge import task_summary
-    from localforge.orchestrator import RunStats
+    from wednesday import task_summary
+    from wednesday.orchestrator import RunStats
 
     stats = RunStats()
     if commands:

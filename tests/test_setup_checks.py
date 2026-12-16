@@ -4,10 +4,10 @@ import io
 import json
 import time
 
-import localforge.serve as serve_module
-from localforge import delegate_target, model_fit, trust
-from localforge.orchestrator import Conversation
-from localforge.serve import StdioServer, _setup_checks
+import wednesday.serve as serve_module
+from wednesday import delegate_target, model_fit, trust
+from wednesday.orchestrator import Conversation
+from wednesday.serve import StdioServer, _setup_checks
 
 
 def _by_id(checks):
@@ -21,7 +21,7 @@ def _patch(monkeypatch, *, ready=True, running=True, installed=None, auto=None, 
     monkeypatch.setattr(serve_module.shutil, "which", lambda name: "/usr/bin/ollama")
     rows = {m: {"target": "auto", "description": "d", **(auto or {}).get(m, {})} for m in delegate_target.ALL_MODALITIES}
     monkeypatch.setattr(serve_module, "_advanced_model_snapshot", lambda: rows)
-    from localforge.hardware import HardwareProfile
+    from wednesday.hardware import HardwareProfile
 
     monkeypatch.setattr(serve_module, "detect_hardware", lambda: HardwareProfile(os="Darwin", arch="arm64", cpu_cores=8, ram_gb=32, free_disk_gb=free, gpus=[]))
 

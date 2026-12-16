@@ -1,7 +1,7 @@
 """Delegated work must be visible while it happens, and a run must not
 silently download a model when a fitting one is already installed.
 
-Reported: with `localforge`, all you saw during delegation was
+Reported: with `wednesday`, all you saw during delegation was
 "→ delegating coding to qwen2.5-coder:14b" and a spinner. Two causes: local
 output wasn't streamed (Ollama was called with stream=False), and the
 dispatcher ignored installed models, so it silently pulled the 9 GB 14b
@@ -15,12 +15,12 @@ from unittest.mock import patch
 import httpx
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
-from localforge.backends.ollama import OllamaBackend
-from localforge.catalog import ModelEntry
-from localforge.hardware import HardwareProfile
-from localforge.orchestrator import RunResult, RunStats
-from localforge.tools import TASK_MODALITIES, ActivityHooks, Dispatcher
+import wednesday.cli as cli_module
+from wednesday.backends.ollama import OllamaBackend
+from wednesday.catalog import ModelEntry
+from wednesday.hardware import HardwareProfile
+from wednesday.orchestrator import RunResult, RunStats
+from wednesday.tools import TASK_MODALITIES, ActivityHooks, Dispatcher
 
 CODING = TASK_MODALITIES["coding"]["tool_name"]
 
@@ -60,7 +60,7 @@ class StreamingStub:
 def test_dispatcher_prefers_the_installed_model_over_a_bigger_download():
     stub = StreamingStub()
     dispatcher = Dispatcher(_hw(), catalog=CATALOG, installed={"coder:7b"})
-    with patch.dict("localforge.tools.BACKENDS", {"stub": stub}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": stub}):
         dispatcher.dispatch(CODING, "write f")
     assert stub.generated == ["coder:7b"]
 
@@ -68,7 +68,7 @@ def test_dispatcher_prefers_the_installed_model_over_a_bigger_download():
 def test_dispatcher_without_installed_info_keeps_best_fit():
     stub = StreamingStub()
     dispatcher = Dispatcher(_hw(), catalog=CATALOG)
-    with patch.dict("localforge.tools.BACKENDS", {"stub": stub}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": stub}):
         dispatcher.dispatch(CODING, "write f")
     assert stub.generated == ["coder:14b"]
 
@@ -82,14 +82,14 @@ def test_retry_never_switches_to_a_model_that_would_need_downloading():
 
     stub = EmptyFirst()
     dispatcher = Dispatcher(_hw(), catalog=CATALOG, installed={"coder:7b"})
-    with patch.dict("localforge.tools.BACKENDS", {"stub": stub}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": stub}):
         dispatcher.dispatch(CODING, "y" * 100)
     # retried the same installed model, not coder:14b / coder:1b
     assert stub.generated == ["coder:7b", "coder:7b"]
 
 
 def test_run_passes_installed_models_to_the_dispatcher():
-    import localforge.orchestrator as orch
+    import wednesday.orchestrator as orch
 
     seen = {}
 
@@ -110,7 +110,7 @@ def test_run_passes_installed_models_to_the_dispatcher():
 
 
 def test_run_tolerates_ollama_being_unreachable_for_the_installed_list():
-    import localforge.orchestrator as orch
+    import wednesday.orchestrator as orch
 
     with patch.object(orch.OllamaBackend, "list_installed", side_effect=httpx.ConnectError("down")):
         assert orch._installed_models() is None
@@ -128,7 +128,7 @@ def test_hooks_see_delegate_tokens_pull_and_done():
         on_pull=lambda name, ev: events.append(("pull", name, ev["completed"])),
     )
     dispatcher = Dispatcher(_hw(), catalog=CATALOG, installed={"coder:7b"}, hooks=hooks)
-    with patch.dict("localforge.tools.BACKENDS", {"stub": StreamingStub(reply="a b", tokens=2)}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": StreamingStub(reply="a b", tokens=2)}):
         dispatcher.dispatch(CODING, "write f")
 
     assert events[0] == ("delegate", "coder:7b")
@@ -138,7 +138,7 @@ def test_hooks_see_delegate_tokens_pull_and_done():
 
 
 def test_orchestrator_announces_each_frontier_round():
-    import localforge.orchestrator as orch
+    import wednesday.orchestrator as orch
     from tests.test_orchestrator import StubDispatcher, _final_response, _tool_call_response
 
     rounds = []
@@ -200,7 +200,7 @@ def test_ollama_streaming_surfaces_a_mid_stream_error():
 
 def test_run_command_streams_local_output_indented_then_a_done_line(monkeypatch, tmp_path):
     monkeypatch.setattr(cli_module.config, "CONFIG_FILE", tmp_path / "config.env")
-    monkeypatch.delenv("LOCALFORGE_AUTH_METHOD", raising=False)
+    monkeypatch.delenv("WEDNESDAY_AUTH_METHOD", raising=False)
     entry = CATALOG[0]
 
     def fake_run(task, frontier_model, cli_provider=None, hooks=None, **kwargs):

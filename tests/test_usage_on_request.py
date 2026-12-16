@@ -7,14 +7,14 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
-from localforge.orchestrator import OrchestrationError, RunResult, RunStats
+import wednesday.cli as cli_module
+from wednesday.orchestrator import OrchestrationError, RunResult, RunStats
 
 
 @pytest.fixture(autouse=True)
 def _fresh(monkeypatch, tmp_path):
     monkeypatch.setattr(cli_module, "_session_usage", [])
-    monkeypatch.delenv("LOCALFORGE_AUTH_METHOD", raising=False)
+    monkeypatch.delenv("WEDNESDAY_AUTH_METHOD", raising=False)
 
 
 def _stats(local=100, prompt=40, completion=10, cost=0.01, sub=False):
@@ -84,10 +84,10 @@ def test_failed_run_still_counts_toward_usage_but_prints_nothing():
 def test_usage_before_any_task_explains_itself():
     out = _usage_text()
     assert "No tasks run in this session yet" in out
-    assert "localforge run --usage" in out
+    assert "wednesday run --usage" in out
 
 
 def test_usage_is_listed_in_session_help():
-    from localforge.repl import SLASH_HELP
+    from wednesday.repl import SLASH_HELP
 
     assert "/usage" in SLASH_HELP

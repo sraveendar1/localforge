@@ -1,4 +1,4 @@
-// Mirrors StdioServer.handle_help_command()'s command list (src/localforge/serve.py)
+// Mirrors StdioServer.handle_help_command()'s command list (src/wednesday/serve.py)
 // so the chat input can suggest commands before the user hits Enter and finds
 // out from the server. Keep in sync if a command is added there.
 export const SLASH_COMMANDS: { name: string; description: string }[] = [

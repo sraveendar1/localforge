@@ -1,10 +1,10 @@
 """A local (Ollama) model as the orchestrator must never touch a provider CLI.
 
 Reported on a second laptop: with a local model chosen as the orchestrator,
-localforge still ran `claude` ("Orchestrating via your `claude` login") and
+wednesday still ran `claude` ("Orchestrating via your `claude` login") and
 failed with the Claude account's spend limit, then advised `claude login`.
 Cause: choosing the local provider saved only the model id, and
-config.save() merges, so the earlier setup's LOCALFORGE_AUTH_METHOD=cli_login
+config.save() merges, so the earlier setup's WEDNESDAY_AUTH_METHOD=cli_login
 survived and kept routing every turn through `claude`.
 """
 
@@ -17,12 +17,12 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
-import localforge.orchestrator as orch
-from localforge import config, local_transport
-from localforge.hardware import HardwareProfile
-from localforge.orchestrator import RunResult, RunStats
-from localforge.workspace import Workspace
+import wednesday.cli as cli_module
+import wednesday.orchestrator as orch
+from wednesday import config, local_transport
+from wednesday.hardware import HardwareProfile
+from wednesday.orchestrator import RunResult, RunStats
+from wednesday.workspace import Workspace
 
 SPEND_LIMIT = (
     "claude exited 1: You've hit your monthly spend limit · raise it at "
@@ -105,8 +105,8 @@ def test_setup_choosing_local_overwrites_a_previous_claude_login(monkeypatch):
         CliRunner().invoke(cli_module.app, ["setup"], input=answers)
 
     saved = config.CONFIG_FILE.read_text()
-    assert "LOCALFORGE_AUTH_METHOD=local" in saved and "cli_login" not in saved
-    assert "LOCALFORGE_FRONTIER_PROVIDER=local" in saved
+    assert "WEDNESDAY_AUTH_METHOD=local" in saved and "cli_login" not in saved
+    assert "WEDNESDAY_FRONTIER_PROVIDER=local" in saved
 
 
 def test_config_save_applies_to_the_running_session():
@@ -185,7 +185,7 @@ def test_model_lists_installed_local_models_and_switches(monkeypatch):
     assert "ollama/gemma3:4b  (open-weighted model — no account, no billing)" in listing
     assert "Orchestrator is now gemma3:4b (open-weighted model" in switched
     # Switching is saved for this project (its models file), not as a global default.
-    from localforge import project_models
+    from wednesday import project_models
 
     saved = project_models.load(Path.cwd())["orchestrator"]
     assert saved == {"model": "ollama/gemma3:4b", "auth_method": "local", "provider": "local"}
@@ -273,8 +273,8 @@ def test_system_prompt_says_to_only_do_what_was_asked():
 
 # --- no surprise downloads mid-task ----------------------------------------------------
 
-from localforge.catalog import ModelEntry  # noqa: E402
-from localforge.tools import Dispatcher  # noqa: E402
+from wednesday.catalog import ModelEntry  # noqa: E402
+from wednesday.tools import Dispatcher  # noqa: E402
 
 OLLAMA_TALKER = [ModelEntry(name="talker:3b", modality="general", runtime="ollama", min_vram_gb=0, min_ram_gb=4, disk_gb=2, quality_tier=1)]
 TEXT_CATALOG = [
@@ -299,7 +299,7 @@ def test_an_installed_text_model_stands_in_instead_of_downloading():
     installed coder could have written it."""
     stub = _Stub()
     d = Dispatcher(_hw(), catalog=TEXT_CATALOG, installed={"coder:4b"})
-    with patch.dict("localforge.tools.BACKENDS", {"stub": stub}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": stub}):
         out = d.dispatch("delegate_general_task", {"instructions": "write a greeting"})
     assert out.startswith("written by coder:4b")
 
@@ -313,7 +313,7 @@ def test_a_needed_download_asks_first(tmp_path):
 
     d = Dispatcher(_hw(), catalog=OLLAMA_TALKER, installed=set(), workspace=Workspace(tmp_path, approver))
     stub = _Stub()
-    with patch.dict("localforge.tools.BACKENDS", {"ollama": stub}):
+    with patch.dict("wednesday.tools.BACKENDS", {"ollama": stub}):
         with pytest.raises(RuntimeError, match="download wasn't approved"):
             d.dispatch("delegate_general_task", {"instructions": "hi"})
     assert asked == [("download", "Download talker:3b")]
@@ -323,7 +323,7 @@ def test_a_needed_download_asks_first(tmp_path):
 def test_an_approved_download_proceeds_once(tmp_path):
     d = Dispatcher(_hw(), catalog=OLLAMA_TALKER, installed=set(), workspace=Workspace(tmp_path, lambda *a: True))
     stub = _Stub()
-    with patch.dict("localforge.tools.BACKENDS", {"ollama": stub}):
+    with patch.dict("wednesday.tools.BACKENDS", {"ollama": stub}):
         d.dispatch("delegate_general_task", {"instructions": "hi"})
         d.dispatch("delegate_general_task", {"instructions": "again"})
     assert d.installed == {"talker:3b"}
@@ -415,7 +415,7 @@ def test_oversized_tool_results_are_trimmed_visibly_instead_of_silently():
     assert trimmed >= 1
     assert len(prompt) // local_transport.CHARS_PER_TOKEN <= 4000
     assert "characters trimmed to fit this model's context" in prompt
-    assert "localforge:" in prompt and "fetch again" in prompt  # the model is told, so it can re-read
+    assert "wednesday:" in prompt and "fetch again" in prompt  # the model is told, so it can re-read
     assert "now fix it" in prompt  # the newest turn survives
 
 
@@ -449,12 +449,12 @@ def test_the_context_window_is_sized_to_the_prompt_and_capped(monkeypatch):
 
 
 def test_a_local_orchestrator_reads_smaller_chunks(tmp_path, monkeypatch):
-    import localforge.cli as cli_module
-    from localforge.orchestrator import RunResult, RunStats
+    import wednesday.cli as cli_module
+    from wednesday.orchestrator import RunResult, RunStats
 
     (tmp_path / "big.py").write_text("\n".join(f"line_{i} = {i}" for i in range(3000)))
     monkeypatch.chdir(tmp_path)
-    from localforge import trust
+    from wednesday import trust
 
     trust.trust(tmp_path)
     monkeypatch.setenv(config.AUTH_METHOD_ENV_VAR, config.AUTH_LOCAL)
@@ -471,8 +471,8 @@ def test_a_local_orchestrator_reads_smaller_chunks(tmp_path, monkeypatch):
 
 
 def test_history_is_condensed_sooner_for_a_local_orchestrator():
-    import localforge.orchestrator as orch
-    from localforge import cli_transport, memory
+    import wednesday.orchestrator as orch
+    from wednesday import cli_transport, memory
 
     conv = orch.Conversation(messages=[{"role": "system", "content": "s"}, {"role": "user", "content": "x" * 25_000}])
     assert memory.COMPACT_AT_CHARS_LOCAL < conv.chars() < memory.COMPACT_AT_CHARS
@@ -492,7 +492,7 @@ def test_history_is_condensed_sooner_for_a_local_orchestrator():
 def test_one_model_keeps_its_largest_window_so_it_is_not_reloaded():
     # Ollama reloads a model whenever num_ctx changes; a planner turn at 16k
     # then a writer call at 8k on the same model used to reload 17 GB each time.
-    from localforge.backends import ollama
+    from wednesday.backends import ollama
 
     assert ollama.sticky_num_ctx("gemma3:27b", 16384, 32768) == 16384
     assert ollama.sticky_num_ctx("gemma3:27b", 8192, 32768) == 16384
@@ -501,7 +501,7 @@ def test_one_model_keeps_its_largest_window_so_it_is_not_reloaded():
 
 
 def test_every_call_asks_ollama_to_keep_the_model_loaded(monkeypatch):
-    from localforge.backends import ollama
+    from wednesday.backends import ollama
 
     assert ollama.keep_alive() == "30m"
     monkeypatch.setenv(ollama.KEEP_ALIVE_ENV_VAR, "2h")
@@ -509,14 +509,14 @@ def test_every_call_asks_ollama_to_keep_the_model_loaded(monkeypatch):
 
 
 def test_an_empty_tool_calls_reply_is_an_empty_answer_not_a_result():
-    from localforge.cli_transport import message_from_reply
+    from wednesday.cli_transport import message_from_reply
 
     assert message_from_reply('{"tool_calls": []}').content == ""
     assert message_from_reply('{"tool_calls": [], "final_answer": "all done"}').content == "all done"
 
 
 def test_a_reasoning_models_thinking_never_reaches_a_file_or_the_plan():
-    from localforge.backends.ollama import strip_thinking
+    from wednesday.backends.ollama import strip_thinking
 
     assert strip_thinking("<think>Let me plan this...\nok</think>\n```python\nprint(1)\n```") == "```python\nprint(1)\n```"
     assert strip_thinking('<think>hmm</think>{"final_answer": "done"}') == '{"final_answer": "done"}'

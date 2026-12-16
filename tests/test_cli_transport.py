@@ -5,9 +5,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from localforge import cli_transport, config
-from localforge.cli_transport import CLINotAvailableError, CLIResponse
-from localforge.orchestrator import RunStats, _record_frontier_usage
+from wednesday import cli_transport, config
+from wednesday.cli_transport import CLINotAvailableError, CLIResponse
+from wednesday.orchestrator import RunStats, _record_frontier_usage
 
 
 def _proc(stdout: str, returncode: int = 0):
@@ -114,7 +114,7 @@ def test_api_responses_are_not_flagged_as_subscription():
     api_resp = MagicMock()  # auto-creates any attribute asked of it
     api_resp.usage.prompt_tokens = 7
     api_resp.usage.completion_tokens = 3
-    with patch("localforge.orchestrator.litellm.completion_cost", return_value=0.01):
+    with patch("wednesday.orchestrator.litellm.completion_cost", return_value=0.01):
         _record_frontier_usage(api_resp, stats)
 
     assert stats.frontier_via_subscription is False
@@ -134,9 +134,9 @@ def test_advisor_uses_cli_transport_and_validates_the_answer():
     """Under CLI login there's no API key, so the advisor must not go through
     litellm -- and it must still reject a model name outside the catalog.
     """
-    from localforge.advisor import recommend_models
-    from localforge.catalog import ModelEntry
-    from localforge.hardware import HardwareProfile
+    from wednesday.advisor import recommend_models
+    from wednesday.catalog import ModelEntry
+    from wednesday.hardware import HardwareProfile
 
     catalog = [
         ModelEntry(name="good-coder", modality="coding", runtime="ollama", min_vram_gb=0, min_ram_gb=8, disk_gb=1, quality_tier=2),
@@ -146,7 +146,7 @@ def test_advisor_uses_cli_transport_and_validates_the_answer():
 
     picked = CLIResponse(choices=[MagicMock(message=MagicMock(content='{"coding": "ok-coder"}'))])
     with patch.object(cli_transport, "complete", return_value=picked) as mock_complete, patch(
-        "localforge.advisor.completion"
+        "wednesday.advisor.completion"
     ) as mock_litellm:
         recs = recommend_models(hw, "unused-model", catalog=catalog, cli_provider="anthropic")
 
@@ -156,9 +156,9 @@ def test_advisor_uses_cli_transport_and_validates_the_answer():
 
 
 def test_advisor_falls_back_when_cli_names_a_model_not_in_the_catalog():
-    from localforge.advisor import recommend_models
-    from localforge.catalog import ModelEntry
-    from localforge.hardware import HardwareProfile
+    from wednesday.advisor import recommend_models
+    from wednesday.catalog import ModelEntry
+    from wednesday.hardware import HardwareProfile
 
     catalog = [
         ModelEntry(name="good-coder", modality="coding", runtime="ollama", min_vram_gb=0, min_ram_gb=8, disk_gb=1, quality_tier=2),
@@ -238,11 +238,11 @@ def test_auth_menu_verifies_login_before_accepting_cli_choice():
     """Picking CLI login while logged out must not silently produce a config
     that can't run -- it offers a recheck or a fallback to an API key.
     """
-    from localforge.cli import _prompt_for_auth_method
+    from wednesday.cli import _prompt_for_auth_method
 
     with patch.object(cli_transport, "available", return_value=True), patch.object(
         cli_transport, "logged_in", return_value=False
-    ), patch("localforge.cli.typer.prompt", side_effect=["2", "2"]):  # pick CLI, then fall back to API key
+    ), patch("wednesday.cli.typer.prompt", side_effect=["2", "2"]):  # pick CLI, then fall back to API key
         assert _prompt_for_auth_method("anthropic") == config.AUTH_API_KEY
 
 
@@ -250,22 +250,22 @@ def test_auth_menu_rechecks_login_without_reasking_the_auth_question():
     """'I've logged in now' re-probes directly; the user shouldn't have to
     re-pick the auth method.
     """
-    from localforge.cli import _prompt_for_auth_method
+    from wednesday.cli import _prompt_for_auth_method
 
     with patch.object(cli_transport, "available", return_value=True), patch.object(
         cli_transport, "logged_in", side_effect=[False, True]
-    ) as probe, patch("localforge.cli.typer.prompt", side_effect=["2", "1"]):  # pick CLI, then "check again"
+    ) as probe, patch("wednesday.cli.typer.prompt", side_effect=["2", "1"]):  # pick CLI, then "check again"
         assert _prompt_for_auth_method("anthropic") == config.AUTH_CLI_LOGIN
 
     assert probe.call_count == 2  # probed again rather than bouncing to the menu
 
 
 def test_auth_menu_returns_cli_login_when_already_logged_in():
-    from localforge.cli import _prompt_for_auth_method
+    from wednesday.cli import _prompt_for_auth_method
 
     with patch.object(cli_transport, "available", return_value=True), patch.object(
         cli_transport, "logged_in", return_value=True
-    ), patch("localforge.cli.typer.prompt", side_effect=["2"]):
+    ), patch("wednesday.cli.typer.prompt", side_effect=["2"]):
         assert _prompt_for_auth_method("anthropic") == config.AUTH_CLI_LOGIN
 
 
@@ -273,7 +273,7 @@ def test_run_explains_how_to_fix_an_expired_cli_session():
     """A session that expires after setup should produce shell-level advice
     (`claude login`), not just the CLI's own raw error.
     """
-    import localforge.cli as cli_module
+    import wednesday.cli as cli_module
     from typer.testing import CliRunner
 
     with patch.dict(
@@ -290,7 +290,7 @@ def test_run_explains_how_to_fix_an_expired_cli_session():
     assert result.exit_code == 1
     normalized = " ".join(result.output.split())
     assert "claude login" in normalized
-    assert "localforge setup" in normalized  # offers the API-key escape hatch
+    assert "wednesday setup" in normalized  # offers the API-key escape hatch
     assert "/model" in normalized  # and switching the orchestrator
 
 
@@ -315,8 +315,8 @@ def test_no_model_flag_when_no_model_is_given():
 
 
 def test_orchestrator_runs_claude_on_the_saved_model():
-    import localforge.orchestrator as orch
-    from localforge.hardware import HardwareProfile
+    import wednesday.orchestrator as orch
+    from wednesday.hardware import HardwareProfile
 
     hw = HardwareProfile(os="Linux", arch="x86_64", cpu_cores=8, ram_gb=32, free_disk_gb=100, gpus=[])
     final = cli_transport.CLIResponse(choices=[cli_transport._Choice(message=cli_transport.message_from_reply('{"final_answer": "hi"}'))])

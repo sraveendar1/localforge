@@ -7,10 +7,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from localforge import delegate_target as dt
-from localforge.catalog import ModelEntry
-from localforge.hardware import HardwareProfile
-from localforge.tools import Dispatcher, DownloadDeclined
+from wednesday import delegate_target as dt
+from wednesday.catalog import ModelEntry
+from wednesday.hardware import HardwareProfile
+from wednesday.tools import Dispatcher, DownloadDeclined
 
 CATALOG = [
     ModelEntry(name="small-coder", modality="coding", runtime="ollama", min_vram_gb=0, min_ram_gb=8, disk_gb=2, quality_tier=1),
@@ -111,7 +111,7 @@ def test_run_accounts_cloud_cost_separately_from_local_tokens(monkeypatch):
     monkeypatch.setenv(dt.TARGET_ENV_VARS["coding"], "api:anthropic:claude-haiku-4-5")
     d = Dispatcher(_hw(), catalog=CATALOG, installed=set())
     fake_backend = _FakeCloudBackend()
-    monkeypatch.setitem(__import__("localforge.tools", fromlist=["BACKENDS"]).BACKENDS, "api", fake_backend)
+    monkeypatch.setitem(__import__("wednesday.tools", fromlist=["BACKENDS"]).BACKENDS, "api", fake_backend)
 
     entry = d.resolve("coding")
     result = d._run("coding", entry, "write a function", on_delegate=None)
@@ -128,7 +128,7 @@ def test_run_accounts_cloud_cost_separately_from_local_tokens(monkeypatch):
 
 def test_run_never_passes_provider_to_a_local_backend(monkeypatch):
     d = Dispatcher(_hw(), catalog=CATALOG, installed={"big-coder"})
-    monkeypatch.setitem(__import__("localforge.tools", fromlist=["BACKENDS"]).BACKENDS, "ollama", _StrictOllamaBackend())
+    monkeypatch.setitem(__import__("wednesday.tools", fromlist=["BACKENDS"]).BACKENDS, "ollama", _StrictOllamaBackend())
 
     entry = d.resolve("coding")
     result = d._run("coding", entry, "write a function", on_delegate=None)
@@ -146,7 +146,7 @@ def test_a_cloud_target_never_triggers_the_download_approval_flow(monkeypatch):
     monkeypatch.setenv(dt.TARGET_ENV_VARS["coding"], "api:anthropic:claude-haiku-4-5")
     d = Dispatcher(_hw(), catalog=CATALOG, installed=set())  # nothing installed
     fake_backend = _FakeCloudBackend()
-    monkeypatch.setitem(__import__("localforge.tools", fromlist=["BACKENDS"]).BACKENDS, "api", fake_backend)
+    monkeypatch.setitem(__import__("wednesday.tools", fromlist=["BACKENDS"]).BACKENDS, "api", fake_backend)
 
     approver = MagicMock(return_value=False)  # would decline any approval it's asked for
     d.workspace = MagicMock(approver=approver)
@@ -160,7 +160,7 @@ def test_a_cloud_target_never_triggers_the_download_approval_flow(monkeypatch):
 def test_an_uninstalled_local_pin_still_asks_for_download_approval(monkeypatch):
     monkeypatch.setenv(dt.TARGET_ENV_VARS["coding"], "ollama:big-coder")
     d = Dispatcher(_hw(), catalog=CATALOG, installed=set())  # big-coder not installed
-    monkeypatch.setitem(__import__("localforge.tools", fromlist=["BACKENDS"]).BACKENDS, "ollama", _StrictOllamaBackend())
+    monkeypatch.setitem(__import__("wednesday.tools", fromlist=["BACKENDS"]).BACKENDS, "ollama", _StrictOllamaBackend())
 
     approver = MagicMock(return_value=False)
     d.workspace = MagicMock(approver=approver)

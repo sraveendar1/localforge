@@ -12,14 +12,14 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-import localforge.cli as cli_module
-import localforge.orchestrator as orch
-from localforge import cli_transport, config
-from localforge.catalog import ModelEntry
-from localforge.hardware import HardwareProfile
-from localforge.orchestrator import RunStats
-from localforge.tools import RESULT_PREVIEW_LINES, Dispatcher, build_tool_schemas
-from localforge.workspace import Workspace
+import wednesday.cli as cli_module
+import wednesday.orchestrator as orch
+from wednesday import cli_transport, config
+from wednesday.catalog import ModelEntry
+from wednesday.hardware import HardwareProfile
+from wednesday.orchestrator import RunStats
+from wednesday.tools import RESULT_PREVIEW_LINES, Dispatcher, build_tool_schemas
+from wednesday.workspace import Workspace
 
 
 def _hw():
@@ -51,7 +51,7 @@ def project(tmp_path):
 def test_context_files_go_to_the_local_model_not_the_orchestrator(project):
     local = Local("```python\nfrom api import get_user\n```")
     d = Dispatcher(_hw(), catalog=CODER, workspace=Workspace(project, lambda *a: True))
-    with patch.dict("localforge.tools.BACKENDS", {"stub": local}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": local}):
         out = d.dispatch("delegate_coding_task", {"instructions": "use get_user", "path": "client.py", "context_files": ["api.py"]})
     assert "def get_user(user_id: int) -> dict:" in local.prompts[0]  # the local model saw the file
     assert "def get_user" not in out  # ...and the orchestrator was never handed it
@@ -60,20 +60,20 @@ def test_context_files_go_to_the_local_model_not_the_orchestrator(project):
 def test_context_files_stay_inside_the_project(project):
     local = Local("x" * 50)
     d = Dispatcher(_hw(), catalog=CODER, workspace=Workspace(project))
-    with patch.dict("localforge.tools.BACKENDS", {"stub": local}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": local}):
         d.dispatch("delegate_coding_task", {"instructions": "summarize", "context_files": ["../../etc/passwd", "api.py"]})
     assert "unavailable" in local.prompts[0] and "root:" not in local.prompts[0]
     assert "def get_user" in local.prompts[0]
 
 
 def test_context_is_capped(project, monkeypatch):
-    import localforge.tools as tools
+    import wednesday.tools as tools
 
     monkeypatch.setattr(tools, "MAX_CONTEXT_CHARS", 30)
     (project / "big.py").write_text("y" * 500)
     local = Local("x" * 50)
     d = Dispatcher(_hw(), catalog=CODER, workspace=Workspace(project))
-    with patch.dict("localforge.tools.BACKENDS", {"stub": local}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": local}):
         d.dispatch("delegate_coding_task", {"instructions": "s", "context_files": ["big.py", "api.py"]})
     assert "cut to fit" in local.prompts[0] and "context limit reached" in local.prompts[0]
 
@@ -81,7 +81,7 @@ def test_context_is_capped(project, monkeypatch):
 def test_a_written_file_comes_back_as_a_summary_not_the_whole_diff(project):
     code = "\n".join(f"line_{i} = {i}" for i in range(60))
     d = Dispatcher(_hw(), catalog=CODER, workspace=Workspace(project, lambda *a: True))
-    with patch.dict("localforge.tools.BACKENDS", {"stub": Local(f"```python\n{code}\n```")}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": Local(f"```python\n{code}\n```")}):
         out = d.dispatch("delegate_coding_task", {"instructions": "write 60 lines", "path": "gen.py"})
     assert out.startswith("Created gen.py (+60 -0, 60 lines).")
     assert "line_0 = 0" in out and f"line_{RESULT_PREVIEW_LINES - 1} =" in out
@@ -98,7 +98,7 @@ def test_the_user_still_sees_the_full_diff_when_approving(project):
         return True
 
     d = Dispatcher(_hw(), catalog=CODER, workspace=Workspace(project, approver))
-    with patch.dict("localforge.tools.BACKENDS", {"stub": Local(f"```\n{code}\n```")}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": Local(f"```\n{code}\n```")}):
         d.dispatch("delegate_coding_task", {"instructions": "x", "path": "v.py"})
     assert "+v39 = 39" in seen["diff"]
 
@@ -166,7 +166,7 @@ def test_usage_command_includes_the_savings(monkeypatch):
 # --- prompt caching and smaller re-sent context (reported: "token usage is very high") ------------
 
 def test_an_anthropic_api_orchestrator_marks_two_cache_points_and_leaves_the_conversation_alone():
-    from localforge.orchestrator import with_cache_points
+    from wednesday.orchestrator import with_cache_points
     msgs = [
         {"role": "system", "content": "instructions"},
         {"role": "user", "content": "do it"},
@@ -181,13 +181,13 @@ def test_an_anthropic_api_orchestrator_marks_two_cache_points_and_leaves_the_con
 
 
 def test_a_user_message_last_gets_the_cache_point():
-    from localforge.orchestrator import with_cache_points
+    from wednesday.orchestrator import with_cache_points
     marked = with_cache_points("anthropic/claude-haiku-5-5", [{"role": "system", "content": "s"}, {"role": "user", "content": "hello"}])
     assert marked[-1]["content"][-1]["cache_control"] == {"type": "ephemeral"}
 
 
 def test_other_providers_are_sent_exactly_as_before():
-    from localforge.orchestrator import with_cache_points
+    from wednesday.orchestrator import with_cache_points
     msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
     for model in ("gpt-5", "gemini/gemini-2.5-pro", "ollama/qwen2.5-coder:7b", "made-up-model-xyz"):
         assert with_cache_points(model, msgs) is msgs
@@ -195,7 +195,7 @@ def test_other_providers_are_sent_exactly_as_before():
 
 def test_litellm_turns_the_cache_points_into_anthropics_format():
     from litellm.llms.anthropic.chat.transformation import AnthropicConfig
-    from localforge.orchestrator import with_cache_points
+    from wednesday.orchestrator import with_cache_points
     msgs = with_cache_points("claude-sonnet-5", [
         {"role": "system", "content": "s " * 50}, {"role": "user", "content": "go"},
         {"role": "assistant", "content": None, "tool_calls": [{"id": "t1", "type": "function", "function": {"name": "read_file", "arguments": "{}"}}]},
@@ -207,7 +207,7 @@ def test_litellm_turns_the_cache_points_into_anthropics_format():
 
 def test_the_api_route_sends_cache_points_to_an_anthropic_model(monkeypatch):
     from unittest.mock import MagicMock
-    import localforge.orchestrator as orch
+    import wednesday.orchestrator as orch
     sent = {}
 
     def completion(**kw):
@@ -221,7 +221,7 @@ def test_the_api_route_sends_cache_points_to_an_anthropic_model(monkeypatch):
 
 
 def test_only_the_useful_brief_sections_are_sent_to_the_orchestrator(tmp_path):
-    from localforge import brief
+    from wednesday import brief
     (tmp_path / "AGENTS.md").write_text(
         "# Brief\n\n## What this project is\n\nA bot.\n\n## Running and testing\n\npytest -q\n\n"
         "## Progress log\n\n" + "- 2026-12-01 did a thing\n" * 200 + "\n## Open items\n\n- stale\n\n## Goal\n\nold note\n")
@@ -231,19 +231,19 @@ def test_only_the_useful_brief_sections_are_sent_to_the_orchestrator(tmp_path):
 
 
 def test_another_tools_brief_is_still_sent_cut_to_the_limit(tmp_path):
-    from localforge import brief
+    from wednesday import brief
     (tmp_path / "AGENTS.md").write_text("Some other tool's notes.\n" + "x" * 10_000)
     text = brief.brief_for_prompt(tmp_path)
     assert text.startswith("Some other tool's notes.") and len(text) <= brief.PROMPT_BRIEF_CHARS + 40
 
 
 def test_only_the_two_latest_tool_results_are_kept_in_full():
-    import localforge.orchestrator as orch
+    import wednesday.orchestrator as orch
     assert orch.KEEP_RECENT_TOOL_RESULTS == 2
 
 
 def test_old_results_are_shortened_in_batches_on_an_api_key_and_every_step_on_a_login():
-    import localforge.orchestrator as orch
+    import wednesday.orchestrator as orch
     def convo(n):
         msgs = [{"role": "system", "content": "s"}]
         for i in range(n):

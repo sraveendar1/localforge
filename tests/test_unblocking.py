@@ -12,10 +12,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-import localforge.orchestrator as orch
-from localforge.catalog import ModelEntry
-from localforge.hardware import HardwareProfile
-from localforge.tools import Dispatcher
+import wednesday.orchestrator as orch
+from wednesday.catalog import ModelEntry
+from wednesday.hardware import HardwareProfile
+from wednesday.tools import Dispatcher
 
 
 def _hw():
@@ -124,7 +124,7 @@ class Backend:
 def test_a_crashing_local_model_is_swapped_for_another_installed_one():
     backend = Backend(failing={"big"})
     d = Dispatcher(_hw(), catalog=CATALOG, installed={"big", "small"})
-    with patch.dict("localforge.tools.BACKENDS", {"stub": backend}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": backend}):
         out = d.dispatch("delegate_coding_task", {"instructions": "write x"})
     assert out.startswith("code from small")
     # "big" is called twice: once as the crashing first attempt, and once
@@ -149,7 +149,7 @@ def test_with_one_model_the_retry_mentions_the_error():
 
     backend.generate = flaky
     d = Dispatcher(_hw(), catalog=CATALOG[:1], installed={"big"})
-    with patch.dict("localforge.tools.BACKENDS", {"stub": backend}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": backend}):
         out = d.dispatch("delegate_coding_task", {"instructions": "write x"})
     assert out.startswith("code from big")
     assert "connection reset" in backend.calls[-1][1]  # told what went wrong last time
@@ -158,7 +158,7 @@ def test_with_one_model_the_retry_mentions_the_error():
 def test_when_every_attempt_fails_the_error_says_what_was_tried():
     backend = Backend(failing={"big", "small"})
     d = Dispatcher(_hw(), catalog=CATALOG, installed={"big", "small"})
-    with patch.dict("localforge.tools.BACKENDS", {"stub": backend}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": backend}):
         with pytest.raises(RuntimeError) as exc:
             d.dispatch("delegate_coding_task", {"instructions": "write x"})
     msg = str(exc.value)
@@ -186,7 +186,7 @@ def _ollama_stream(chunks, **final):
 def test_a_model_repeating_itself_is_stopped():
     import httpx
 
-    from localforge.backends.ollama import LocalModelStuck, OllamaBackend
+    from wednesday.backends.ollama import LocalModelStuck, OllamaBackend
 
     loop = "and then the function calls itself again, "  # 43 chars, varied
     handler, _ = _ollama_stream(["def f():\n"] + [loop] * 200)
@@ -199,7 +199,7 @@ def test_a_model_repeating_itself_is_stopped():
 def test_normal_code_with_divider_lines_is_not_mistaken_for_a_loop():
     import httpx
 
-    from localforge.backends.ollama import OllamaBackend
+    from wednesday.backends.ollama import OllamaBackend
 
     chunks = [f"# {'=' * 130}\nprint({i})\n" for i in range(120)]
     handler, seen = _ollama_stream(chunks, eval_count=500)
@@ -211,7 +211,7 @@ def test_normal_code_with_divider_lines_is_not_mistaken_for_a_loop():
 
 
 def test_is_repeating_edges():
-    from localforge.backends.ollama import _is_repeating
+    from wednesday.backends.ollama import _is_repeating
 
     assert _is_repeating("start " + "I will now write the code for you. " * 40)
     assert not _is_repeating("x" * 5000)  # too few distinct characters to be a loop
@@ -222,7 +222,7 @@ def test_is_repeating_edges():
 
 
 def test_a_transient_orchestrator_failure_is_retried_once(monkeypatch):
-    from localforge import cli_transport
+    from wednesday import cli_transport
 
     monkeypatch.setattr(orch, "RETRY_DELAY_SECONDS", 0)
     calls = {"n": 0}
@@ -248,7 +248,7 @@ def test_a_transient_orchestrator_failure_is_retried_once(monkeypatch):
     ],
 )
 def test_limits_and_sign_in_problems_are_not_retried(monkeypatch, message):
-    from localforge import cli_transport
+    from wednesday import cli_transport
 
     monkeypatch.setattr(orch, "RETRY_DELAY_SECONDS", 0)
     with patch.object(orch.cli_transport, "complete", side_effect=cli_transport.CLINotAvailableError(message)) as call, patch.object(
@@ -287,9 +287,9 @@ def test_ctrl_c_mid_task_leaves_a_usable_conversation():
 def test_ctrl_c_in_a_session_keeps_the_session(monkeypatch):
     from typer.testing import CliRunner
 
-    import localforge.cli as cli_module
+    import wednesday.cli as cli_module
 
-    monkeypatch.delenv("LOCALFORGE_AUTH_METHOD", raising=False)
+    monkeypatch.delenv("WEDNESDAY_AUTH_METHOD", raising=False)
     with patch.object(cli_module, "run_orchestrator", side_effect=orch.TaskCancelled(orch.RunStats(frontier_prompt_tokens=5))):
         result = CliRunner().invoke(cli_module.app, ["run", "t", "-m", "gpt-5"])
     assert result.exit_code == 130 and "Stopped." in result.output
@@ -340,7 +340,7 @@ def test_rounds_of_only_failures_make_the_model_diagnose_and_the_task_goes_on():
 def test_a_model_the_user_chose_is_never_swapped_for_another_installed_one(monkeypatch):
     """Reported with a screenshot: Coding was claude-sonnet-5, Sonnet's attempts failed, and an installed
     qwen3-coder:30b wrote the files instead. A chosen model is retried as itself."""
-    from localforge import delegate_target
+    from wednesday import delegate_target
 
     coder = ModelEntry(name="qwen3-coder:30b", modality="coding", runtime="ollama", min_vram_gb=0, min_ram_gb=8, disk_gb=18, quality_tier=4)
     small = ModelEntry(name="qwen2.5-coder:7b", modality="coding", runtime="ollama", min_vram_gb=0, min_ram_gb=8, disk_gb=5, quality_tier=1)

@@ -17,11 +17,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from localforge import memory
-from localforge.catalog import ModelEntry
-from localforge.hardware import HardwareProfile
-from localforge.tools import Dispatcher
-from localforge.workspace import Workspace
+from wednesday import memory
+from wednesday.catalog import ModelEntry
+from wednesday.hardware import HardwareProfile
+from wednesday.tools import Dispatcher
+from wednesday.workspace import Workspace
 
 CODER = [ModelEntry(name="coder", modality="coding", runtime="stub", min_vram_gb=0, min_ram_gb=4, disk_gb=1, quality_tier=1)]
 
@@ -57,12 +57,12 @@ def _dispatcher(project, approver=lambda *a: True):
 
 def test_a_failed_check_is_handed_to_the_next_file_write(project):
     d = _dispatcher(project)
-    with patch.dict("localforge.tools.BACKENDS", {"stub": Local("some fine output here")}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": Local("some fine output here")}):
         d.dispatch("run_command", {"command": "uv run pytest -q"})  # ws.run_command not stubbed: exit code varies
     # force a known failing result directly through the tracked hook
     d._last_check_failure = "exit code 1\nFAILED tests/test_x.py::test_thing"
     local = Local("```python\nx = 1\n```\nNOTES: none")
-    with patch.dict("localforge.tools.BACKENDS", {"stub": local}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": local}):
         d.dispatch("delegate_coding_task", {"instructions": "fix it", "path": "x.py"})
     assert "checks failed after the last change" in local.prompts[0]
     assert "FAILED tests/test_x.py::test_thing" in local.prompts[0]
@@ -80,7 +80,7 @@ def test_the_carried_failure_is_only_shown_once(project):
     d = _dispatcher(project)
     d._last_check_failure = "exit code 1\nboom"
     local = Local("```python\nx = 1\n```\nNOTES: none")
-    with patch.dict("localforge.tools.BACKENDS", {"stub": local}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": local}):
         d.dispatch("delegate_coding_task", {"instructions": "fix it", "path": "a.py"})
         d.dispatch("delegate_coding_task", {"instructions": "another change", "path": "b.py"})
     assert "checks failed" in local.prompts[0] and "checks failed" not in local.prompts[1]
@@ -100,7 +100,7 @@ def test_remembered_preferences_reach_local_delegations(project):
     memory.remember(project, "just-a-link", "See https://example.com/api-docs", type="reference")
     local = Local("some fine output here that is long enough")
     d = _dispatcher(project)
-    with patch.dict("localforge.tools.BACKENDS", {"stub": local}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": local}):
         d.dispatch("delegate_coding_task", {"instructions": "add a handler"})
     assert "Never use print()" in local.prompts[0]
     assert "example.com/api-docs" not in local.prompts[0]  # a reference isn't a coding rule
@@ -109,7 +109,7 @@ def test_remembered_preferences_reach_local_delegations(project):
 def test_no_facts_means_no_extra_section(project):
     local = Local("some fine output here that is long enough")
     d = _dispatcher(project)
-    with patch.dict("localforge.tools.BACKENDS", {"stub": local}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": local}):
         d.dispatch("delegate_coding_task", {"instructions": "add a handler"})
     assert "Remembered preferences" not in local.prompts[0]
 
@@ -120,7 +120,7 @@ def test_no_facts_means_no_extra_section(project):
 def test_a_syntax_fix_is_logged_as_a_correction(project):
     d = _dispatcher(project)
     local = Local("```python\ndef f(:\n```", "```python\ndef f():\n    return 1\n```\nNOTES: none")
-    with patch.dict("localforge.tools.BACKENDS", {"stub": local}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": local}):
         d.dispatch("delegate_coding_task", {"instructions": "write f", "path": "f.py"})
     corrections = memory.recent_corrections(project)
     assert corrections and corrections[0]["kind"] == "syntax" and corrections[0]["path"] == "f.py"
@@ -141,7 +141,7 @@ def test_a_repeated_correction_becomes_a_lasting_rule(project):
             return {"type": "text", "content": reply, "tokens": 10}
 
     conv = MagicMock(messages=[{"role": "system", "content": "s"}, {"role": "user", "content": "hi"}, {"role": "assistant", "content": "ok"}])
-    with patch.dict("localforge.tools.BACKENDS", {"stub": Keeper()}), patch.dict("localforge.memory.BACKENDS", {"stub": Keeper()}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": Keeper()}), patch.dict("wednesday.memory.BACKENDS", {"stub": Keeper()}):
         changed = memory.extract_facts(conv, dispatcher, project)
     assert changed == 1
     facts = [f["name"] for f in memory.list_facts(project)]
@@ -152,7 +152,7 @@ def test_a_repeated_correction_becomes_a_lasting_rule(project):
 
 
 def test_a_ctrl_c_saves_open_work_with_the_plan_and_unchecked_files(project, monkeypatch):
-    import localforge.orchestrator as orch
+    import wednesday.orchestrator as orch
 
     def raises_ctrl_c(**kw):
         raise KeyboardInterrupt
@@ -176,7 +176,7 @@ class _StubDispatcher:
 
 
 def test_a_finished_task_clears_any_saved_open_work(project):
-    import localforge.orchestrator as orch
+    import wednesday.orchestrator as orch
 
     memory.save_open_work(project, "build the API", "the user stopped it", ["finish tests"], [])
 
@@ -203,7 +203,7 @@ def test_describe_open_work_reads_plainly():
 
 
 def test_session_start_offers_to_continue(project, monkeypatch):
-    import localforge.cli as cli_module
+    import wednesday.cli as cli_module
 
     memory.save_open_work(project, "build the API", "the user stopped it", ["add tests"], [])
     monkeypatch.setattr(cli_module.sys.stdin, "isatty", lambda: True)
@@ -216,7 +216,7 @@ def test_session_start_offers_to_continue(project, monkeypatch):
 
 
 def test_discarding_removes_it(project, monkeypatch):
-    import localforge.cli as cli_module
+    import wednesday.cli as cli_module
 
     memory.save_open_work(project, "build the API", "stopped", [], [])
     monkeypatch.setattr(cli_module.sys.stdin, "isatty", lambda: True)
@@ -226,7 +226,7 @@ def test_discarding_removes_it(project, monkeypatch):
 
 
 def test_no_open_work_means_no_question(project, monkeypatch):
-    import localforge.cli as cli_module
+    import wednesday.cli as cli_module
 
     monkeypatch.setattr(cli_module.sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr(cli_module, "_ask_number", lambda *a: pytest.fail("asked"))
@@ -241,7 +241,7 @@ def test_no_open_work_means_no_question(project, monkeypatch):
 
 
 def test_tasks_lists_every_saved_entry_not_just_the_latest(project, monkeypatch, capsys):
-    import localforge.cli as cli_module
+    import wednesday.cli as cli_module
 
     memory.save_open_work(project, "build the API", "the user stopped it", ["add tests"], [])
     memory.save_open_work(project, "add auth", "hit the round ceiling", ["wire up JWT"], ["auth.py"])
@@ -254,7 +254,7 @@ def test_tasks_lists_every_saved_entry_not_just_the_latest(project, monkeypatch,
 
 
 def test_no_unfinished_tasks_says_so(project, monkeypatch, capsys):
-    import localforge.cli as cli_module
+    import wednesday.cli as cli_module
 
     monkeypatch.setattr(cli_module, "_session", type("S", (), {"root": project, "runner": None})())
     cli_module.tasks_command(action=None)
@@ -262,7 +262,7 @@ def test_no_unfinished_tasks_says_so(project, monkeypatch, capsys):
 
 
 def test_tasks_clear_discards_all_of_them(project, monkeypatch, capsys):
-    import localforge.cli as cli_module
+    import wednesday.cli as cli_module
 
     memory.save_open_work(project, "build the API", "stopped", [], [])
     memory.save_open_work(project, "add auth", "stopped", [], [])
@@ -273,7 +273,7 @@ def test_tasks_clear_discards_all_of_them(project, monkeypatch, capsys):
 
 
 def test_choosing_one_from_the_list_can_continue_it(project, monkeypatch):
-    import localforge.cli as cli_module
+    import wednesday.cli as cli_module
 
     memory.save_open_work(project, "build the API", "stopped", ["finish tests"], [])
     memory.save_open_work(project, "add auth", "stopped", ["wire up JWT"], [])
@@ -294,7 +294,7 @@ def test_continuing_while_a_task_is_already_running_queues_instead_of_running_di
     busy can corrupt things. Resuming open work must go through the same
     queue a normally-typed task would, not call app(["run", ...]) directly
     on top of whatever the worker thread is doing."""
-    import localforge.cli as cli_module
+    import wednesday.cli as cli_module
 
     memory.save_open_work(project, "build the API", "stopped", [], [])
     runner = type("R", (), {"busy": True, "submit": lambda self, task: 1})()

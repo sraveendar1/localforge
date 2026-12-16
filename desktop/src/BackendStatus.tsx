@@ -43,10 +43,10 @@ export function BackendStatus({
   }
 
   if (exited) {
-    const details = `localforge backend stopped before it was ready\nfolder: ${folder ?? ""}\n\n${tail || "(it printed nothing)"}`;
+    const details = `wednesday backend stopped before it was ready\nfolder: ${folder ?? ""}\n\n${tail || "(it printed nothing)"}`;
     return (
       <div className="mx-auto flex h-full max-w-xl flex-col justify-center gap-3 px-6" role="alert" data-testid="backend-failed">
-        <h2 className="text-sm font-semibold uppercase tracking-widest text-mx-red">localforge didn't start</h2>
+        <h2 className="text-sm font-semibold uppercase tracking-widest text-mx-red">Wednesday didn't start</h2>
         <p className="text-sm text-mx-mid">
           The part of the app that does the work stopped before it was ready, so there was nothing to ask about trusting this folder or setting up a model.
         </p>
@@ -72,7 +72,7 @@ export function BackendStatus({
 
   return (
     <div className="mx-auto flex h-full max-w-lg flex-col items-center justify-center gap-2 px-6 text-center" role="status" data-testid="backend-starting">
-      <p className="animate-pulse text-sm text-mx-green">Starting localforge…</p>
+      <p className="animate-pulse text-sm text-mx-green">Starting Wednesday…</p>
       <p className="max-w-full truncate text-xs text-mx-muted" title={folder ?? ""}>{folder}</p>
       {waited > SLOW_MS && waited <= STUCK_MS && (
         <p className="text-xs text-mx-muted" data-testid="backend-slow">Still starting. The first launch can take a few seconds while the app unpacks.</p>

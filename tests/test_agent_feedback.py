@@ -15,20 +15,20 @@ from unittest.mock import patch
 import httpx
 import pytest
 
-import localforge.cli as cli_module
-from localforge import memory
-from localforge.backends import ollama
-from localforge.backends.ollama import OllamaBackend
-from localforge.catalog import ModelEntry
-from localforge.hardware import HardwareProfile
-from localforge.orchestrator import (
+import wednesday.cli as cli_module
+from wednesday import memory
+from wednesday.backends import ollama
+from wednesday.backends.ollama import OllamaBackend
+from wednesday.catalog import ModelEntry
+from wednesday.hardware import HardwareProfile
+from wednesday.orchestrator import (
     NOTE_PREFIX,
     NUDGE,
     Conversation,
     _collapse_old_tool_results,
 )
-from localforge.tools import Dispatcher, _extract_file_content
-from localforge.workspace import Workspace
+from wednesday.tools import Dispatcher, _extract_file_content
+from wednesday.workspace import Workspace
 
 
 def _hw():
@@ -58,7 +58,7 @@ def project(tmp_path):
 
 def _dispatcher(project, local):
     return Dispatcher(_hw(), catalog=CODER, workspace=Workspace(project, lambda *a: True)), patch.dict(
-        "localforge.tools.BACKENDS", {"stub": local}
+        "wednesday.tools.BACKENDS", {"stub": local}
     )
 
 
@@ -274,7 +274,7 @@ def test_compact_with_nothing_installed_never_downloads(monkeypatch):
     cli_module._session.conversation = Conversation(
         messages=[{"role": "system", "content": "s"}, {"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello"}]
     )
-    with patch.dict("localforge.memory.BACKENDS", {"ollama": NoModels("x")}):
+    with patch.dict("wednesday.memory.BACKENDS", {"ollama": NoModels("x")}):
         cli_module.compact()
     assert pulls == []
 
@@ -287,7 +287,7 @@ def _orchestrator_stub(calls_per_round):
     n's arguments, or None to give the final answer instead."""
     from unittest.mock import MagicMock
 
-    import localforge.orchestrator as orch
+    import wednesday.orchestrator as orch
 
     seen = {"rounds": 0, "prompts": []}
 
@@ -329,7 +329,7 @@ def _orchestrator_stub(calls_per_round):
 def _run_with(patches, conversation=None):
     import contextlib
 
-    import localforge.orchestrator as orch
+    import wednesday.orchestrator as orch
 
     with contextlib.ExitStack() as stack:
         for p in patches:
@@ -338,7 +338,7 @@ def _run_with(patches, conversation=None):
 
 
 def test_a_long_task_that_is_making_progress_passes_the_checkpoint_by_itself():
-    import localforge.orchestrator as orch
+    import wednesday.orchestrator as orch
 
     finish_at = orch.CHECKPOINT_EVERY + 5
     seen, patches = _orchestrator_stub(lambda n: None if n == finish_at else {"path": f"f{n}.py"})
@@ -349,8 +349,8 @@ def test_a_long_task_that_is_making_progress_passes_the_checkpoint_by_itself():
 
 
 def test_a_task_going_in_circles_stops_at_the_checkpoint_and_can_be_continued():
-    import localforge.orchestrator as orch
-    from localforge.orchestrator import OrchestrationError
+    import wednesday.orchestrator as orch
+    from wednesday.orchestrator import OrchestrationError
 
     seen, patches = _orchestrator_stub(lambda n: {"path": "same.py"})  # re-reads one file forever
     conv = Conversation()
@@ -362,7 +362,7 @@ def test_a_task_going_in_circles_stops_at_the_checkpoint_and_can_be_continued():
 
 
 def test_the_ceiling_is_announced_before_it_is_reached():
-    import localforge.orchestrator as orch
+    import wednesday.orchestrator as orch
 
     seen, patches = _orchestrator_stub(lambda n: {"path": f"f{n}.py"})
     with pytest.raises(orch.OrchestrationError):

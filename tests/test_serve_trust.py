@@ -1,6 +1,6 @@
 """The desktop app's backend used to fail outright in an untrusted folder --
-`localforge serve --stdio` pre-checked `trust.is_trusted()` before starting
-at all and wrote one fatal error telling the user to "run localforge there
+`wednesday serve --stdio` pre-checked `trust.is_trusted()` before starting
+at all and wrote one fatal error telling the user to "run wednesday there
 once interactively to trust it", forcing a trip to a terminal every time the
 GUI opened a folder it hadn't seen before. trust.py's own docstring already
 anticipated a "native desktop front end" sharing its decide()/apply_choice()
@@ -15,8 +15,8 @@ of blocking on stdin.
 
 import io
 
-from localforge import trust
-from localforge.serve import StdioServer
+from wednesday import trust
+from wednesday.serve import StdioServer
 
 from tests.test_serve import events, wait_for, _done
 

@@ -4,10 +4,10 @@ import io
 import json
 from datetime import date
 
-from localforge import brief, trust
-from localforge.orchestrator import Conversation, RunResult, RunStats
-from localforge.serve import StdioServer
-from localforge.task_summary import TaskLog
+from wednesday import brief, trust
+from wednesday.orchestrator import Conversation, RunResult, RunStats
+from wednesday.serve import StdioServer
+from wednesday.task_summary import TaskLog
 
 
 def _server(tmp_path, run_fn=None, auto=True):
@@ -167,7 +167,7 @@ def test_a_pending_agents_md_approval_does_not_hold_up_the_next_queued_task(tmp_
 
 
 def test_an_older_project_shows_the_goal_from_its_last_session_note(tmp_path, monkeypatch):
-    from localforge import memory
+    from wednesday import memory
 
     monkeypatch.setattr(memory, "load", lambda root: "## Goal\nTrack tech stocks and suggest debit spreads.\n\n## Decisions and constraints\n* Python\n")
     assert brief.project_goal(tmp_path) == "Track tech stocks and suggest debit spreads."

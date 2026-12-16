@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Stamp one version into every file that carries it.
 
-localforge versions are calendar versions: ``yyyymmdd.N`` (the day of the build, then 1, 2, 3...
-for each build that day), e.g. ``20261013.1``.  ``src/localforge/__init__.py`` is the single
+wednesday versions are calendar versions: ``yyyymmdd.N`` (the day of the build, then 1, 2, 3...
+for each build that day), e.g. ``20261013.1``.  ``src/wednesday/__init__.py`` is the single
 source; this script copies it where a tool wants its own copy.  Tauri, Cargo and npm insist on
 three-part semver, so those files get ``yyyymmdd.N.0`` (the same number with a ``.0``).
 
@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-INIT = ROOT / "src" / "localforge" / "__init__.py"
+INIT = ROOT / "src" / "wednesday" / "__init__.py"
 VERSION_RE = re.compile(r"^\d{8}\.\d+$")
 
 
@@ -79,7 +79,7 @@ def stamp(version: str) -> list[str]:
     touched = []
 
     _sub(INIT, r'^__version__ = "[^"]*"', f'__version__ = "{version}"')
-    touched.append("src/localforge/__init__.py")
+    touched.append("src/wednesday/__init__.py")
 
     _json_edit(ROOT / "desktop/src-tauri/tauri.conf.json", lambda d: d.__setitem__("version", sv))
     touched.append("desktop/src-tauri/tauri.conf.json")
@@ -98,7 +98,7 @@ def stamp(version: str) -> list[str]:
     touched.append("desktop/src-tauri/Cargo.toml")
 
     # Cargo.lock lists the app's own crate; cargo would rewrite it anyway, but keep it in step.
-    _sub(ROOT / "desktop/src-tauri/Cargo.lock", r'(name = "desktop"\nversion = )"[^"]*"', rf'\1"{sv}"')
+    _sub(ROOT / "desktop/src-tauri/Cargo.lock", r'(name = "wednesday-desktop"\nversion = )"[^"]*"', rf'\1"{sv}"')
     touched.append("desktop/src-tauri/Cargo.lock")
 
     # uv.lock needs nothing: the package version is dynamic (read from __init__.py by hatch), so uv
@@ -119,9 +119,9 @@ def verify() -> list[str]:
         "desktop/package.json": json.loads((ROOT / "desktop/package.json").read_text()).get("version"),
         "desktop/package-lock.json": json.loads((ROOT / "desktop/package-lock.json").read_text()).get("version"),
         "desktop/src-tauri/Cargo.toml": _read("desktop/src-tauri/Cargo.toml", r'^version = "([^"]*)"'),
-        "desktop/src-tauri/Cargo.lock": _read("desktop/src-tauri/Cargo.lock", r'name = "desktop"\nversion = "([^"]*)"'),
+        "desktop/src-tauri/Cargo.lock": _read("desktop/src-tauri/Cargo.lock", r'name = "wednesday-desktop"\nversion = "([^"]*)"'),
     }
-    problems = [] if valid(version) else [f"src/localforge/__init__.py: {version!r} isn't yyyymmdd.N"]
+    problems = [] if valid(version) else [f"src/wednesday/__init__.py: {version!r} isn't yyyymmdd.N"]
     for path, got in found.items():
         want = sv
         if got != want:
@@ -138,10 +138,15 @@ def newer_than(ref: str) -> str | None:
     """None when the working tree's version is higher than `ref`'s, else the reason it isn't."""
     import subprocess
 
-    try:
-        old = subprocess.run(["git", "show", f"{ref}:src/localforge/__init__.py"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
-    except (subprocess.CalledProcessError, FileNotFoundError) as exc:
-        return f"couldn't read the version at {ref}: {exc}"
+    old = None
+    for source in ("src/wednesday/__init__.py", "src/localforge/__init__.py"):  # before the rename it was localforge
+        try:
+            old = subprocess.run(["git", "show", f"{ref}:{source}"], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+            break
+        except (subprocess.CalledProcessError, FileNotFoundError) as exc:
+            error = exc
+    if old is None:
+        return f"couldn't read the version at {ref}: {error}"
     m = re.search(r'__version__\s*=\s*"([^"]+)"', old)
     before = m.group(1) if m else ""
     now = current()

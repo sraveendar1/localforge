@@ -12,8 +12,8 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
-from localforge.hardware import HardwareProfile
+import wednesday.cli as cli_module
+from wednesday.hardware import HardwareProfile
 
 
 class StubOllama:
@@ -29,7 +29,7 @@ class StubOllama:
 
 @pytest.fixture
 def setup_env(tmp_path, monkeypatch):
-    monkeypatch.setenv("LOCALFORGE_CONFIG_DIR", str(tmp_path / "config"))
+    monkeypatch.setenv("WEDNESDAY_CONFIG_DIR", str(tmp_path / "config"))
     cli_module.config.CONFIG_DIR = tmp_path / "config"
     cli_module.config.CONFIG_FILE = cli_module.config.CONFIG_DIR / "config.env"
     for var in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"):
@@ -63,7 +63,7 @@ def test_stray_enter_does_not_auto_select_anthropic(setup_env):
     # and the blank answers did NOT select Anthropic
     saved = _saved(cli_module.config.CONFIG_FILE)
     assert "ANTHROPIC_API_KEY" not in saved
-    assert "LOCALFORGE_FRONTIER_MODEL=ollama/qwen2.5:72b" in saved
+    assert "WEDNESDAY_FRONTIER_MODEL=ollama/qwen2.5:72b" in saved
 
 
 def test_provider_menu_is_numbered_with_every_option(setup_env):
@@ -77,14 +77,14 @@ def test_provider_selectable_by_number(setup_env):
     """Picking '4' must select local, not fall through to a default."""
     result = CliRunner().invoke(cli_module.app, ["setup"], input="4\n1\n")
     assert result.exit_code == 0
-    assert "LOCALFORGE_FRONTIER_MODEL=ollama/llama3.1:70b" in _saved(cli_module.config.CONFIG_FILE)
+    assert "WEDNESDAY_FRONTIER_MODEL=ollama/llama3.1:70b" in _saved(cli_module.config.CONFIG_FILE)
 
 
 def test_invalid_provider_reasks_instead_of_defaulting(setup_env):
     result = CliRunner().invoke(cli_module.app, ["setup"], input="banana\n9\n4\n1\n")
     assert result.exit_code == 0
     assert "isn't one of the options" in result.output
-    assert "LOCALFORGE_FRONTIER_MODEL=ollama/llama3.1:70b" in _saved(cli_module.config.CONFIG_FILE)
+    assert "WEDNESDAY_FRONTIER_MODEL=ollama/llama3.1:70b" in _saved(cli_module.config.CONFIG_FILE)
 
 
 def test_model_choice_has_no_default_either(setup_env):
@@ -93,7 +93,7 @@ def test_model_choice_has_no_default_either(setup_env):
     result = CliRunner().invoke(cli_module.app, ["setup"], input="4\n\n2\n")
     assert result.exit_code == 0
     assert result.output.count("Choose a model") == 2  # re-asked once
-    assert "LOCALFORGE_FRONTIER_MODEL=ollama/qwen2.5:72b" in _saved(cli_module.config.CONFIG_FILE)
+    assert "WEDNESDAY_FRONTIER_MODEL=ollama/qwen2.5:72b" in _saved(cli_module.config.CONFIG_FILE)
 
 
 def test_model_menu_is_numbered(setup_env):
@@ -102,4 +102,4 @@ def test_model_menu_is_numbered(setup_env):
     assert "1) claude-opus-5" in result.output
     assert "2) claude-sonnet-5" in result.output
     # chose 2 -> Sonnet, definitely not the first entry by default
-    assert "LOCALFORGE_FRONTIER_MODEL=claude-sonnet-5" in _saved(cli_module.config.CONFIG_FILE)
+    assert "WEDNESDAY_FRONTIER_MODEL=claude-sonnet-5" in _saved(cli_module.config.CONFIG_FILE)

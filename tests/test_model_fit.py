@@ -10,14 +10,14 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
-import localforge.model_fit as model_fit
-import localforge.orchestrator as orch
-from localforge import config, project_models, trust
-from localforge import delegate_target as dt
-from localforge.catalog import ModelEntry, fit_problem, load_catalog
-from localforge.hardware import GPU, HardwareProfile
-from localforge.serve import StdioServer
+import wednesday.cli as cli_module
+import wednesday.model_fit as model_fit
+import wednesday.orchestrator as orch
+from wednesday import config, project_models, trust
+from wednesday import delegate_target as dt
+from wednesday.catalog import ModelEntry, fit_problem, load_catalog
+from wednesday.hardware import GPU, HardwareProfile
+from wednesday.serve import StdioServer
 
 pytestmark = pytest.mark.real_model_fit  # these use the real check against hardware built here
 runner = CliRunner()
@@ -183,14 +183,14 @@ def test_the_pickers_are_told_which_models_cant_run_here(machine, tmp_path, monk
 
 def _saved_project(tmp_path, delegates=None, orchestrator=None):
     folder = tmp_path / "moved"
-    (folder / ".localforge").mkdir(parents=True)
+    (folder / ".wednesday").mkdir(parents=True)
     trust.trust(folder)
     data = {}
     if delegates:
         data["delegates"] = delegates
     if orchestrator:
         data["orchestrator"] = orchestrator
-    (folder / ".localforge" / "models.json").write_text(json.dumps(data))
+    (folder / ".wednesday" / "models.json").write_text(json.dumps(data))
     project_models.activate(folder)
     return folder
 

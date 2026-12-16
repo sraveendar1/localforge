@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-from localforge import cli_install, serve, trust
-from localforge.orchestrator import Conversation
+from wednesday import cli_install, serve, trust
+from wednesday.orchestrator import Conversation
 
 
 def _tgz(name: str, payload: bytes) -> bytes:

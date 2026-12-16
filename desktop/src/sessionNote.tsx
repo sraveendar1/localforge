@@ -49,7 +49,7 @@ const kindOf = (title: string): "open" | "done" | null => {
   return t === "open items" || t === "open" ? "open" : t === "completed items" || t === "completed" || t === "done" ? "done" : null;
 };
 
-// `onItem` lets a person tick an open item off (or reopen a finished one) when localforge hasn't
+// `onItem` lets a person tick an open item off (or reopen a finished one) when Wednesday hasn't
 // noticed it was done; the same move happens by itself after a task that completes an item.
 export function SessionNote({ note, onItem }: { note: string; onItem?: (action: "done" | "reopen", index: number) => void }) {
   const sections = parseNote(note).filter(s => !SKIP.test(s.title));

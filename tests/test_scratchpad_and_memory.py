@@ -12,14 +12,14 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
-import localforge.orchestrator as orch
-from localforge import memory, scratchpad
-from localforge.catalog import ModelEntry
-from localforge.hardware import HardwareProfile
-from localforge.orchestrator import Conversation, RunResult, RunStats
-from localforge.tools import Dispatcher, build_tool_schemas
-from localforge.workspace import Workspace, WorkspaceError
+import wednesday.cli as cli_module
+import wednesday.orchestrator as orch
+from wednesday import memory, scratchpad
+from wednesday.catalog import ModelEntry
+from wednesday.hardware import HardwareProfile
+from wednesday.orchestrator import Conversation, RunResult, RunStats
+from wednesday.tools import Dispatcher, build_tool_schemas
+from wednesday.workspace import Workspace, WorkspaceError
 
 
 def _hw():
@@ -121,7 +121,7 @@ def test_a_declined_promotion_keeps_the_draft(project, pad):
 def test_local_model_drafts_into_the_scratchpad_without_a_prompt(project, pad):
     coder = [ModelEntry(name="c", modality="coding", runtime="stub", min_vram_gb=0, min_ram_gb=4, disk_gb=1, quality_tier=1)]
     d = Dispatcher(_hw(), catalog=coder, workspace=Workspace(project, _never, scratch=pad.root))
-    with patch.dict("localforge.tools.BACKENDS", {"stub": Local("```python\ndef f(): pass\n```")}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": Local("```python\ndef f(): pass\n```")}):
         out = d.dispatch("delegate_coding_task", {"instructions": "draft f", "path": "scratchpad/f.py"})
     assert out.startswith("Created scratchpad/f.py")
     assert (pad.root / "f.py").read_text() == "def f(): pass\n"
@@ -142,11 +142,11 @@ def test_session_scratchpad_is_removed_at_exit(project, monkeypatch):
 
 
 def test_a_one_off_run_removes_its_scratchpad(project, monkeypatch):
-    from localforge import trust
+    from wednesday import trust
 
     monkeypatch.chdir(project)
     trust.trust(project)
-    monkeypatch.delenv("LOCALFORGE_AUTH_METHOD", raising=False)
+    monkeypatch.delenv("WEDNESDAY_AUTH_METHOD", raising=False)
     seen = {}
 
     def fake_run(task, frontier_model, workspace=None, **kw):
@@ -200,7 +200,7 @@ def test_unknown_types_fall_back_and_empty_facts_are_refused(project):
 def test_memory_is_stored_in_the_project_and_kept_out_of_git(project):
     memory.remember(project, "a", "b")
     memory.save(project, "summary")
-    folder = project.resolve() / ".localforge"
+    folder = project.resolve() / ".wednesday"
     assert (folder / "session.md").is_file() and (folder / "memory" / "MEMORY.md").is_file()
     assert (folder / ".gitignore").read_text().rstrip().endswith("*")  # git ignores the folder by default
     assert not any(p.suffix == ".md" for p in project.rglob("*") if folder not in p.parents)  # nowhere else
@@ -257,7 +257,7 @@ def test_exit_extracts_facts_and_saves_the_summary(project, monkeypatch):
     reply = '{"memories": [{"name": "type-hints", "type": "feedback", "description": "always type hints", "content": "User wants type hints everywhere."}], "forget": []}'
     local = Local(reply)
     monkeypatch.setattr(cli_module, "_memory_dispatcher", lambda hooks=None: Dispatcher(_hw(), catalog=CATALOG, installed={"keeper"}, hooks=hooks))
-    with patch.dict("localforge.memory.BACKENDS", {"stub": local}):
+    with patch.dict("wednesday.memory.BACKENDS", {"stub": local}):
         cli_module._save_memory_at_exit()
     facts = memory.list_facts(project)
     assert [f["name"] for f in facts] == ["type-hints"] and facts[0]["type"] == "feedback"
@@ -268,7 +268,7 @@ def test_exit_extracts_facts_and_saves_the_summary(project, monkeypatch):
 def test_extraction_ignores_an_unusable_reply(project):
     conv = Conversation(messages=[{"role": "system", "content": "s"}, {"role": "user", "content": "hi"}])
     d = Dispatcher(_hw(), catalog=CATALOG, installed={"keeper"})
-    with patch.dict("localforge.memory.BACKENDS", {"stub": Local("I can't produce JSON, sorry")}):
+    with patch.dict("wednesday.memory.BACKENDS", {"stub": Local("I can't produce JSON, sorry")}):
         assert memory.extract_facts(conv, d, project) == 0
     assert memory.list_facts(project) == []
 
@@ -302,19 +302,19 @@ def test_memory_from_the_old_central_place_is_moved_in(project):
     (central / "session.md").write_text("## Goal\nfrom before\n")
     (central / "usage.json").write_text("{}")
     assert memory.load(project) == "## Goal\nfrom before"
-    folder = project.resolve() / ".localforge"
+    folder = project.resolve() / ".wednesday"
     assert (folder / "usage.json").is_file() and (folder / ".gitignore").is_file()
     assert not central.exists()
 
 
 def test_file_tools_cannot_touch_localforges_memory(project):
-    from localforge.workspace import Workspace, WorkspaceError
+    from wednesday.workspace import Workspace, WorkspaceError
 
     memory.remember(project, "prefers-tabs", "tabs")
     ws = Workspace(project, lambda *a: True)
     with pytest.raises(WorkspaceError, match="remember/forget"):
-        ws.resolve(".localforge/memory/MEMORY.md")
-    assert ".localforge" not in ws.list_files()  # and it isn't listed or searched
+        ws.resolve(".wednesday/memory/MEMORY.md")
+    assert ".wednesday" not in ws.list_files()  # and it isn't listed or searched
 
 
 def test_a_moved_project_keeps_its_memory(project, tmp_path_factory):

@@ -8,16 +8,16 @@ import json
 
 import pytest
 
-from localforge import checks, orchestrator as orch, serve, trust
-from localforge.orchestrator import Conversation, RunResult, RunStats
+from wednesday import checks, orchestrator as orch, serve, trust
+from wednesday.orchestrator import Conversation, RunResult, RunStats
 
 
 def test_the_test_command_is_found_in_the_project_or_one_folder_down(tmp_path):
-    sub = tmp_path / "localforge"
+    sub = tmp_path / "wednesday"
     (sub / "tests").mkdir(parents=True)
     (sub / "pyproject.toml").write_text("[project]\nname='x'\n")
     (sub / "uv.lock").write_text("")
-    assert checks.detect(tmp_path) == "cd localforge && uv run pytest -q"
+    assert checks.detect(tmp_path) == "cd wednesday && uv run pytest -q"
     (tmp_path / "package.json").write_text(json.dumps({"scripts": {"test": "vitest run"}}))
     (tmp_path / "pnpm-lock.yaml").write_text("")
     assert checks.detect(tmp_path) == "pnpm test"
@@ -91,7 +91,7 @@ def test_failing_checks_are_fixed_and_checked_again_until_they_pass(tmp_path, mo
 
     server, out, root = _server(tmp_path, run_fn)
     monkeypatch.setattr(checks, "detect", lambda r: "test -f ok.txt || (echo 'FAILED test_app.py::test_ok' && exit 1)")
-    from localforge.workspace import Workspace
+    from wednesday.workspace import Workspace
     ws = Workspace(root, approver=server.approve, scratch=tmp_path / "s")
     answer = server._verify_and_fix("Built it.", _stats_with_a_change(), ws)
     assert len(fixes) == 1 and "FAILED test_app.py::test_ok" in fixes[0]  # the failure reached the fix run
@@ -102,7 +102,7 @@ def test_failing_checks_are_fixed_and_checked_again_until_they_pass(tmp_path, mo
 def test_checks_that_keep_failing_stop_with_the_failure_shown_and_continue_resumes(tmp_path, monkeypatch):
     server, out, root = _server(tmp_path, lambda *a, **k: RunResult(answer="Tried.", stats=RunStats()))
     monkeypatch.setattr(checks, "detect", lambda r: "echo 'FAILED test_app.py::test_ok - assert 1 == 2' && exit 1")
-    from localforge.workspace import Workspace
+    from wednesday.workspace import Workspace
     ws = Workspace(root, approver=server.approve, scratch=tmp_path / "s")
     answer = server._verify_and_fix("Built it.", _stats_with_a_change(), ws)
     assert "still fails after 3 fix rounds" in answer
@@ -119,7 +119,7 @@ def test_checks_that_cannot_run_are_never_called_done(tmp_path, monkeypatch):
     calls = []
     server, out, root = _server(tmp_path, lambda *a, **k: calls.append(1))
     monkeypatch.setattr(checks, "detect", lambda r: "definitely-not-a-real-tool-xyz test")
-    from localforge.workspace import Workspace
+    from wednesday.workspace import Workspace
     ws = Workspace(root, approver=server.approve, scratch=tmp_path / "s")
     answer = server._verify_and_fix("Built it.", _stats_with_a_change(), ws)
     assert "Not verified" in answer and not calls  # no "fix" for a missing tool

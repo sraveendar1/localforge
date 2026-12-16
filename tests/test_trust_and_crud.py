@@ -6,12 +6,12 @@ from unittest.mock import MagicMock, patch
 import pytest
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
-from localforge import trust
-from localforge.hardware import HardwareProfile
-from localforge.orchestrator import RunResult, RunStats
-from localforge.tools import Dispatcher, build_tool_schemas
-from localforge.workspace import Workspace, WorkspaceError
+import wednesday.cli as cli_module
+from wednesday import trust
+from wednesday.hardware import HardwareProfile
+from wednesday.orchestrator import RunResult, RunStats
+from wednesday.tools import Dispatcher, build_tool_schemas
+from wednesday.workspace import Workspace, WorkspaceError
 
 
 def _hw():
@@ -86,7 +86,7 @@ def test_a_trusted_folder_is_not_asked_again(tmp_path, ask):
 @pytest.mark.untrusted
 def test_one_off_run_refuses_an_untrusted_folder_without_a_terminal(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("LOCALFORGE_AUTH_METHOD", raising=False)
+    monkeypatch.delenv("WEDNESDAY_AUTH_METHOD", raising=False)
     with patch.object(cli_module, "run_orchestrator") as run:
         result = CliRunner().invoke(cli_module.app, ["run", "t", "-m", "gpt-5"])
     assert result.exit_code == 1 and "isn't a trusted folder" in " ".join(result.output.split())  # Rich wraps long paths

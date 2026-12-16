@@ -14,15 +14,15 @@ from types import SimpleNamespace
 import pytest
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
-import localforge.tools as tools
-from localforge import config, trust
-from localforge import delegate_target as dt
-from localforge.backends import cloud
-from localforge.hardware import HardwareProfile
-from localforge.serve import StdioServer
-from localforge.tools import Dispatcher, build_tool_schemas
-from localforge.workspace import Workspace
+import wednesday.cli as cli_module
+import wednesday.tools as tools
+from wednesday import config, trust
+from wednesday import delegate_target as dt
+from wednesday.backends import cloud
+from wednesday.hardware import HardwareProfile
+from wednesday.serve import StdioServer
+from wednesday.tools import Dispatcher, build_tool_schemas
+from wednesday.workspace import Workspace
 
 runner = CliRunner()
 
@@ -254,7 +254,7 @@ def test_write_bytes_asks_first_and_says_when_it_replaces(tmp_path):
 
 
 def test_write_bytes_is_confined_to_the_project(tmp_path):
-    from localforge.workspace import WorkspaceError
+    from wednesday.workspace import WorkspaceError
 
     ws = Workspace(tmp_path, approver=lambda *a: True)
     with pytest.raises(WorkspaceError):
@@ -265,7 +265,7 @@ def test_write_bytes_is_confined_to_the_project(tmp_path):
 
 
 def test_a_generated_image_shows_up_in_the_task_summary():
-    from localforge import task_summary as ts
+    from wednesday import task_summary as ts
 
     log = ts.TaskLog()
     log.record("generate_image", "assets/red.png", "ok", "Created assets/red.png (image/png, 1 KB).", model="gpt-image-1")
@@ -336,8 +336,8 @@ def test_the_orchestrator_can_generate_an_image_end_to_end(tmp_path, openai_key,
     counted as a paid delegate, and the summary lists the image."""
     from unittest.mock import MagicMock, patch
 
-    import localforge.orchestrator as orch
-    from localforge import task_summary as ts
+    import wednesday.orchestrator as orch
+    from wednesday import task_summary as ts
 
     dt.apply("image", "api:openai:gpt-image-1")
     monkeypatch.setattr(tools, "_image_backend", FakeImages(cost=0.04))
@@ -378,7 +378,7 @@ def test_the_orchestrator_can_generate_an_image_end_to_end(tmp_path, openai_key,
 def test_a_generated_image_is_not_an_unchecked_change():
     """The completion check sends the orchestrator back to test or read back
     changed files; it can't do either for a picture."""
-    import localforge.orchestrator as orch
+    import wednesday.orchestrator as orch
 
     progress = orch._Progress()
     progress.note("generate_image", {"path": "a.png"}, "Created a.png (image/png, 1 KB).", step=1)
@@ -393,7 +393,7 @@ def test_a_generated_image_is_not_an_unchecked_change():
 @pytest.fixture
 def codex_present(monkeypatch):
     monkeypatch.setattr(cloud.cli_transport, "available", lambda provider: provider == "openai")
-    monkeypatch.setattr("localforge.cli_transport.available", lambda provider: provider == "openai")
+    monkeypatch.setattr("wednesday.cli_transport.available", lambda provider: provider == "openai")
 
 
 def test_a_codex_login_can_be_chosen_for_images(codex_present):
@@ -403,7 +403,7 @@ def test_a_codex_login_can_be_chosen_for_images(codex_present):
 
 
 def test_claudes_login_cannot_generate_images_and_the_message_says_why(monkeypatch):
-    monkeypatch.setattr("localforge.cli_transport.available", lambda provider: True)
+    monkeypatch.setattr("wednesday.cli_transport.available", lambda provider: True)
     with pytest.raises(dt.InvalidTarget, match="Claude has no image model"):
         dt.apply("image", "cli:anthropic:claude-opus-5")
     with pytest.raises(dt.InvalidTarget, match="Only OpenAI's Codex login can"):
@@ -411,7 +411,7 @@ def test_claudes_login_cannot_generate_images_and_the_message_says_why(monkeypat
 
 
 def test_a_codex_target_needs_the_codex_cli_installed(monkeypatch):
-    monkeypatch.setattr("localforge.cli_transport.available", lambda provider: False)
+    monkeypatch.setattr("wednesday.cli_transport.available", lambda provider: False)
     with pytest.raises(dt.InvalidTarget):
         dt.apply("image", "cli:openai:codex-image")
     assert dt.get("image") == dt.AUTO
@@ -526,7 +526,7 @@ def test_the_desktop_offers_codex_for_images_when_the_cli_is_installed(tmp_path,
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
-    monkeypatch.setattr("localforge.serve.cli_transport.available", lambda p: p == "openai")
+    monkeypatch.setattr("wednesday.serve.cli_transport.available", lambda p: p == "openai")
     server, out = _server(tmp_path)
     server.handle({"type": "delegate_options_request", "modality": "image"})
     cloud_opts = _last(out, "delegate_options")["cloud"]
@@ -554,8 +554,8 @@ def test_each_paid_model_is_counted_under_its_own_name(tmp_path, openai_key, mon
 
 
 def test_paid_text_delegates_are_tracked_by_model_and_reach_the_run_stats(tmp_path, monkeypatch):
-    import localforge.orchestrator as orch
-    from localforge.backends import BACKENDS
+    import wednesday.orchestrator as orch
+    from wednesday.backends import BACKENDS
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
     dt.apply("coding", "api:anthropic:claude-haiku-4-5")

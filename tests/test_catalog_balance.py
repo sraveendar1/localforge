@@ -12,8 +12,8 @@ from unittest.mock import patch
 
 import pytest
 
-from localforge.backends import ollama
-from localforge.catalog import (
+from wednesday.backends import ollama
+from wednesday.catalog import (
     MIN_TOKENS_PER_SECOND,
     context_limit,
     load_catalog,
@@ -21,8 +21,8 @@ from localforge.catalog import (
     running_gb,
     tokens_per_second,
 )
-from localforge.hardware import GPU, HardwareProfile, apple_bandwidth
-from localforge.tools import Dispatcher
+from wednesday.hardware import GPU, HardwareProfile, apple_bandwidth
+from wednesday.tools import Dispatcher
 
 
 def _mac(ram, chip, bandwidth):
@@ -72,7 +72,7 @@ def test_an_8gb_mac_gets_a_small_model():
 
 def test_a_big_mac_gets_a_model_made_for_each_role_that_fits_beside_the_coder():
     # asked for: "different models, the correct accurate model chosen for each of the asks, with the memory sharing"
-    from localforge.catalog import resident_capacity_gb, running_gb
+    from wednesday.catalog import resident_capacity_gb, running_gb
 
     picks = _picks(M4_PRO_48)
     assert picks["coding"] == "qwen3-coder:30b" and picks["docs"] != "qwen3-coder:30b" and picks["general"] != "qwen3-coder:30b"
@@ -87,7 +87,7 @@ def test_a_cpu_only_machine_gets_models_fast_enough_to_use():
 
 
 def test_a_separate_model_is_kept_only_where_it_is_better_than_the_coder():
-    from localforge.catalog import share_text_model
+    from wednesday.catalog import share_text_model
 
     coder = next(e for e in load_catalog() if e.name == "qwen2.5-coder:7b")
     better_docs = next(e for e in load_catalog() if e.modality == "docs" and e.quality_tier > coder.quality_tier)
@@ -133,10 +133,10 @@ def test_the_dispatcher_gives_each_model_its_own_window():
 
     nemo = next(e for e in load_catalog() if e.name == "mistral-nemo:12b")
     d = Dispatcher(M4_16, catalog=[nemo.model_copy(update={"runtime": "stub"})])
-    with patch.dict("localforge.tools.BACKENDS", {"stub": Stub()}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": Stub()}):
         d.dispatch("delegate_docs_task", {"instructions": "write a changelog entry"})
     assert calls[0]["context_limit"] == 8192
-    from localforge.tools import _prompt_for
+    from wednesday.tools import _prompt_for
 
     preamble = len(_prompt_for("docs", "", d.grounding()))  # the rules and project notes come first
     assert d.prompt_chars("docs") == (8192 - 4096) * ollama.CHARS_PER_TOKEN - preamble  # half kept for the reply
@@ -151,7 +151,7 @@ def test_a_small_window_still_leaves_room_for_the_reply():
 def test_setup_plan_lists_a_shared_model_once():
     from rich.console import Console
 
-    import localforge.cli as cli_module
+    import wednesday.cli as cli_module
 
     recs = recommendations(M4_16, load_catalog())
     console = Console(record=True, width=200)
@@ -171,7 +171,7 @@ M4_MAX_64 = HardwareProfile(
 
 
 def test_a_64gb_m4_max_reads_memory_at_the_full_chips_speed():
-    from localforge.hardware import apple_bandwidth
+    from wednesday.hardware import apple_bandwidth
 
     assert apple_bandwidth("Apple M4 Max", 64) == 546
     assert apple_bandwidth("Apple M4 Max", 36) == 410  # the binned chip only comes with 36 GB
@@ -179,7 +179,7 @@ def test_a_64gb_m4_max_reads_memory_at_the_full_chips_speed():
 
 
 def test_the_picked_text_models_fit_in_memory_together():
-    from localforge.catalog import recommendations, resident_capacity_gb, running_gb
+    from wednesday.catalog import recommendations, resident_capacity_gb, running_gb
 
     recs = recommendations(M4_MAX_64)
     distinct = {recs[m].name: recs[m] for m in ("coding", "docs", "general")}
@@ -188,8 +188,8 @@ def test_the_picked_text_models_fit_in_memory_together():
 
 
 def test_at_run_time_the_local_planner_counts_and_takes_over_what_doesnt_fit(monkeypatch):
-    from localforge import config
-    from localforge.tools import Dispatcher
+    from wednesday import config
+    from wednesday.tools import Dispatcher
 
     installed = {"gemma3:27b", "qwen3-coder:30b", "mistral-small3.2:24b"}
     monkeypatch.setenv(config.FRONTIER_MODEL_ENV_VAR, "ollama/gemma3:27b")

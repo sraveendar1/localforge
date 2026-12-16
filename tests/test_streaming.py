@@ -12,12 +12,12 @@ import httpx
 import pytest
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
-import localforge.orchestrator as orch
-from localforge import cli_transport, config, local_transport
-from localforge.answer_stream import AnswerStreamer
-from localforge.hardware import HardwareProfile
-from localforge.orchestrator import RunResult, RunStats
+import wednesday.cli as cli_module
+import wednesday.orchestrator as orch
+from wednesday import cli_transport, config, local_transport
+from wednesday.answer_stream import AnswerStreamer
+from wednesday.hardware import HardwareProfile
+from wednesday.orchestrator import RunResult, RunStats
 
 
 def _hw():
@@ -183,7 +183,7 @@ def test_api_path_streams_native_text_and_rebuilds_the_response():
 
 
 def test_a_streamed_answer_is_not_printed_twice(monkeypatch):
-    monkeypatch.delenv("LOCALFORGE_AUTH_METHOD", raising=False)
+    monkeypatch.delenv("WEDNESDAY_AUTH_METHOD", raising=False)
 
     def fake_run(task, frontier_model, hooks=None, **kw):
         hooks.on_frontier(1)
@@ -198,7 +198,7 @@ def test_a_streamed_answer_is_not_printed_twice(monkeypatch):
 
 
 def test_an_unstreamed_answer_is_still_printed(monkeypatch):
-    monkeypatch.delenv("LOCALFORGE_AUTH_METHOD", raising=False)
+    monkeypatch.delenv("WEDNESDAY_AUTH_METHOD", raising=False)
 
     def fake_run(task, frontier_model, hooks=None, **kw):
         hooks.on_frontier(1)
@@ -210,7 +210,7 @@ def test_an_unstreamed_answer_is_still_printed(monkeypatch):
 
 
 def test_streamed_text_before_a_tool_call_stays_and_the_final_answer_follows(monkeypatch):
-    monkeypatch.delenv("LOCALFORGE_AUTH_METHOD", raising=False)
+    monkeypatch.delenv("WEDNESDAY_AUTH_METHOD", raising=False)
 
     def fake_run(task, frontier_model, hooks=None, **kw):
         hooks.on_frontier(1)

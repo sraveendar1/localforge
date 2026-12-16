@@ -2,8 +2,8 @@ from unittest.mock import MagicMock
 
 from rich.console import Console
 
-from localforge import banner
-from localforge.repl import SLASH_HELP, _looks_like_a_question, _split, _to_argv, run_repl
+from wednesday import banner
+from wednesday.repl import SLASH_HELP, _looks_like_a_question, _split, _to_argv, run_repl
 
 
 # --- argv construction: the part most likely to silently misroute a command ---
@@ -200,7 +200,7 @@ def test_banner_renders_full_logo_when_wide_enough(capsys):
     console = Console(width=120, force_terminal=False)
     banner.render(console)
     out = capsys.readouterr().out
-    assert "LOCALFORGE" not in out  # it's block art, not literal text
+    assert "WEDNESDAY" not in out  # it's block art, not literal text
     assert out.strip() != ""
     assert out.count("\n") >= banner._LOGO.count("\n")  # the multi-line art, not the one-line fallback
 
@@ -209,7 +209,7 @@ def test_banner_falls_back_when_narrow(capsys):
     console = Console(width=40, force_terminal=False)
     banner.render(console)
     out = capsys.readouterr().out
-    assert "LOCALFORGE" in out
+    assert "WEDNESDAY" in out
     assert len(out.strip().splitlines()[0]) <= 40
 
 
@@ -243,7 +243,7 @@ def test_help_output_has_no_path_style_highlighting_split():
 
 
 def test_every_help_line_becomes_a_menu_entry():
-    from localforge.repl import SLASH_HELP, slash_commands
+    from wednesday.repl import SLASH_HELP, slash_commands
 
     names = [name for name, _ in slash_commands()]
     documented = [line.split()[0].rstrip(",") for line in SLASH_HELP.splitlines()[1:]]
@@ -255,7 +255,7 @@ def test_every_help_line_becomes_a_menu_entry():
 def test_slash_menu_narrows_as_you_type_and_shows_descriptions():
     from prompt_toolkit.document import Document
 
-    from localforge.repl import SlashCompleter
+    from wednesday.repl import SlashCompleter
 
     def complete(text):
         return [(c.text, c.display_meta_text) for c in SlashCompleter().get_completions(Document(text), None)]
@@ -272,7 +272,7 @@ def test_slash_menu_narrows_as_you_type_and_shows_descriptions():
 def test_without_a_terminal_input_falls_back_to_plain_reads():
     from unittest.mock import MagicMock
 
-    from localforge.repl import LineReader
+    from wednesday.repl import LineReader
 
     console = MagicMock()
     console.input.return_value = "hello"
@@ -296,7 +296,7 @@ def test_looks_like_a_question_is_false_for_ordinary_tasks():
 def test_ctrl_c_once_clears_twice_exits(monkeypatch):
     from unittest.mock import MagicMock
 
-    from localforge import repl
+    from wednesday import repl
 
     console = MagicMock()
     console.input.side_effect = [KeyboardInterrupt, "/help", KeyboardInterrupt, KeyboardInterrupt]

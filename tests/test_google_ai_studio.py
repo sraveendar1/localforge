@@ -9,8 +9,8 @@ from unittest.mock import patch
 import httpx
 import litellm
 
-import localforge.cli as cli_module
-from localforge import cli_transport, config
+import wednesday.cli as cli_module
+from wednesday import cli_transport, config
 
 
 def test_offered_gemini_ids_route_to_ai_studio_not_vertex():

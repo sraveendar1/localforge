@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { ForgeHero } from "./ForgeHero";
 
 // What the window shows when no project is open: on the very first launch a short intro to what
-// LocalForge is and how it works; after that a launchpad (continue with the last project, recent
+// Wednesday is and how it works; after that a launchpad (continue with the last project, recent
 // projects, open a folder). A returning user can skip it altogether: the last project then opens by
 // itself at launch. All of this is per-machine convenience, kept in localStorage.
 
-const INTRO_SEEN = "localforge.introSeen";
-const SKIP_LAUNCHPAD = "localforge.skipLaunchpad";
+const INTRO_SEEN = "wednesday.introSeen";
+const SKIP_LAUNCHPAD = "wednesday.skipLaunchpad";
 
 function read(key: string): boolean {
   try { return localStorage.getItem(key) === "1"; } catch { return false; }
@@ -57,7 +57,7 @@ export function Launchpad({ recent, openElsewhere, onOpen, onOpenFolder }: {
         </ol>
         <div className="rounded-sm border border-mx-dim bg-mx-panel2 p-4 text-xs text-mx-mid">
           <div className="font-semibold text-mx-bright">What happens next</div>
-          <p className="mt-1">Pick a project folder. LocalForge asks whether you trust it, then a short guided setup chooses your models: sign in to a paid
+          <p className="mt-1">Pick a project folder. Wednesday asks whether you trust it, then a short guided setup chooses your models: sign in to a paid
             model (or go free), and it installs anything missing, like Ollama, for you.</p>
         </div>
         <div className="flex flex-wrap items-center justify-center gap-3">
@@ -115,7 +115,7 @@ export function Launchpad({ recent, openElsewhere, onOpen, onOpenFolder }: {
           Open a folder…
         </button>
         <button type="button" onClick={() => setShowIntro(true)} className="text-xs text-mx-muted underline hover:text-mx-bright" data-testid="launch-intro">
-          What is LocalForge?
+          What is Wednesday?
         </button>
       </div>
       <label className="flex items-center gap-2 text-xs text-mx-mid">

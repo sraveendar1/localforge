@@ -10,9 +10,9 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
-from localforge import memory, usage_store
-from localforge.orchestrator import RunResult, RunStats
+import wednesday.cli as cli_module
+from wednesday import memory, usage_store
+from wednesday.orchestrator import RunResult, RunStats
 
 
 def _stats(local=1000, prompt=100, completion=50, cost=0.02, sub=False):
@@ -28,7 +28,7 @@ def _stats(local=1000, prompt=100, completion=50, cost=0.02, sub=False):
 @pytest.fixture
 def project(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    from localforge import trust
+    from wednesday import trust
 
     trust.trust(tmp_path)
     cli_module._session.root = tmp_path.resolve()
@@ -72,13 +72,13 @@ def test_only_the_last_sessions_are_kept(project):
 
 def test_usage_lives_beside_its_memory_in_the_project(project):
     usage_store.record(project, "s", "gpt-5", _stats())
-    assert usage_store.usage_file(project) == project.resolve() / ".localforge" / "usage.json"
-    assert (project.resolve() / ".localforge" / ".gitignore").is_file()
+    assert usage_store.usage_file(project) == project.resolve() / ".wednesday" / "usage.json"
+    assert (project.resolve() / ".wednesday" / ".gitignore").is_file()
 
 
 def test_a_task_records_its_usage_even_when_stopped(project, monkeypatch):
-    monkeypatch.delenv("LOCALFORGE_AUTH_METHOD", raising=False)
-    from localforge.orchestrator import TaskCancelled
+    monkeypatch.delenv("WEDNESDAY_AUTH_METHOD", raising=False)
+    from wednesday.orchestrator import TaskCancelled
 
     with patch.object(cli_module, "run_orchestrator", return_value=RunResult("ok", _stats(local=700))):
         CliRunner().invoke(cli_module.app, ["run", "one", "-m", "gpt-5"])

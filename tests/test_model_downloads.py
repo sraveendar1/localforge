@@ -7,12 +7,12 @@ import json
 
 import pytest
 
-import localforge.serve as serve_module
-from localforge import delegate_target as dt
-from localforge import model_fit, trust
-from localforge.catalog import load_catalog
-from localforge.hardware import HardwareProfile
-from localforge.serve import StdioServer
+import wednesday.serve as serve_module
+from wednesday import delegate_target as dt
+from wednesday import model_fit, trust
+from wednesday.catalog import load_catalog
+from wednesday.hardware import HardwareProfile
+from wednesday.serve import StdioServer
 
 
 def _hw(ram=16.0, disk=200.0):
@@ -24,7 +24,7 @@ def _server(tmp_path):
     (tmp_path / "scratch").mkdir(exist_ok=True)
     trust.trust(tmp_path)
     server = StdioServer(tmp_path, "claude-opus-5", None, out=out, run_fn=lambda *a, **k: None, scratch_root=tmp_path / "scratch",
-                         conversation=__import__("localforge.orchestrator", fromlist=["x"]).Conversation())
+                         conversation=__import__("wednesday.orchestrator", fromlist=["x"]).Conversation())
     return server, out
 
 
@@ -50,7 +50,7 @@ def fake_ollama(monkeypatch):
     monkeypatch.setattr(model_fit, "installed_sizes", lambda: {n: g for n, g in state["installed"].items()})
     monkeypatch.setattr(serve_module.model_fit, "installed_sizes", lambda: {n: g for n, g in state["installed"].items()})
     monkeypatch.setattr(model_fit, "detect_hardware", lambda: _hw())
-    monkeypatch.setattr("localforge.upgrades.mark_managed", lambda name: state.setdefault("managed", []).append(name))
+    monkeypatch.setattr("wednesday.upgrades.mark_managed", lambda name: state.setdefault("managed", []).append(name))
     return state
 
 
@@ -131,7 +131,7 @@ def test_the_setup_status_suggests_what_fits_and_greys_out_what_does_not(tmp_pat
 
 
 def test_finishing_setup_writes_the_project_file(tmp_path, fake_ollama):
-    from localforge import project_models
+    from wednesday import project_models
 
     server, out = _server(tmp_path)
     assert project_models.source() == "defaults"
@@ -158,14 +158,14 @@ def test_pull_events_echo_where_the_download_was_asked_for(tmp_path, fake_ollama
 
 
 def test_orchestrator_options_say_which_provider_and_route_they_belong_to(monkeypatch):
-    import localforge.cli as cli_module
+    import wednesday.cli as cli_module
 
     monkeypatch.setattr(cli_module, "_model_choices", lambda: [
-        ("claude-opus-5", "Claude", {"LOCALFORGE_AUTH_METHOD": "api_key", "LOCALFORGE_FRONTIER_PROVIDER": "anthropic"}),
-        ("ollama/llama3.1:8b", "llama", {"LOCALFORGE_AUTH_METHOD": "local", "LOCALFORGE_FRONTIER_PROVIDER": "local"}),
+        ("claude-opus-5", "Claude", {"WEDNESDAY_AUTH_METHOD": "api_key", "WEDNESDAY_FRONTIER_PROVIDER": "anthropic"}),
+        ("ollama/llama3.1:8b", "llama", {"WEDNESDAY_AUTH_METHOD": "local", "WEDNESDAY_FRONTIER_PROVIDER": "local"}),
     ])
-    monkeypatch.setattr(serve_module.config, "AUTH_METHOD_ENV_VAR", "LOCALFORGE_AUTH_METHOD")
-    monkeypatch.setattr(serve_module.config, "FRONTIER_PROVIDER_ENV_VAR", "LOCALFORGE_FRONTIER_PROVIDER")
+    monkeypatch.setattr(serve_module.config, "AUTH_METHOD_ENV_VAR", "WEDNESDAY_AUTH_METHOD")
+    monkeypatch.setattr(serve_module.config, "FRONTIER_PROVIDER_ENV_VAR", "WEDNESDAY_FRONTIER_PROVIDER")
     options = serve_module._orchestrator_options()
     assert (options[0]["provider"], options[0]["via"]) == ("anthropic", "api_key")
     assert (options[1]["provider"], options[1]["via"]) == ("local", "local")
@@ -173,7 +173,7 @@ def test_orchestrator_options_say_which_provider_and_route_they_belong_to(monkey
 
 def test_models_can_still_be_changed_after_the_initial_setup_is_finished(tmp_path, fake_ollama, monkeypatch):
     """Reported: after the first setup, changing models from the app stopped working."""
-    from localforge import project_models
+    from wednesday import project_models
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-" + "x" * 40)
     server, out = _server(tmp_path)
@@ -189,7 +189,7 @@ def test_models_can_still_be_changed_after_the_initial_setup_is_finished(tmp_pat
     server.handle({"type": "setup_choose_orchestrator", "model": "claude-sonnet-5-5", "typed": True})
     assert server.frontier_model == "claude-sonnet-5-5"
     assert _events(out, "setup_result")[-1]["ok"] is True
-    saved = json.loads((tmp_path / ".localforge" / "models.json").read_text())
+    saved = json.loads((tmp_path / ".wednesday" / "models.json").read_text())
     assert saved["orchestrator"]["model"] == "claude-sonnet-5-5"
 
 
@@ -210,7 +210,7 @@ def test_system_stats_always_answers_even_when_the_hardware_probe_fails(monkeypa
 
 
 def test_a_paid_delegate_is_announced_as_paid_not_local(tmp_path):
-    from localforge.catalog import ModelEntry
+    from wednesday.catalog import ModelEntry
 
     server, out = _server(tmp_path)
     paid = ModelEntry(name="claude-haiku-4-5", modality="coding", runtime="api", provider="anthropic", min_vram_gb=0, min_ram_gb=0, disk_gb=0, quality_tier=0)
@@ -223,8 +223,8 @@ def test_a_paid_delegate_is_announced_as_paid_not_local(tmp_path):
 
 
 def test_the_activity_line_says_paid_for_a_cloud_delegate_and_open_weighted_for_a_local_one():
-    from localforge.catalog import ModelEntry
-    from localforge.cli import _delegate_kind
+    from wednesday.catalog import ModelEntry
+    from wednesday.cli import _delegate_kind
 
     paid = ModelEntry(name="m", modality="coding", runtime="cli", provider="anthropic", min_vram_gb=0, min_ram_gb=0, disk_gb=0, quality_tier=0)
     local = ModelEntry(name="q", modality="coding", runtime="ollama", min_vram_gb=0, min_ram_gb=0, disk_gb=4, quality_tier=1)

@@ -40,7 +40,7 @@ const WHY: string[] = [
   "Either way, you approve a plan before anything is built.",
   "Fix anything marked ✕, or start anyway and fix it later.",
 ];
-const WHY_FREE = "Ollama runs the free models. LocalForge can choose and download the right ones for this computer, or you can pick them yourself.";
+const WHY_FREE = "Ollama runs the free models. Wednesday can choose and download the right ones for this computer, or you can pick them yourself.";
 // Callers still say 0 = the planner, 1 = the writers, 2 = review.
 function firstStep(start: number, mode: "new" | "edit", row: string | null): number {
   if (start >= 2) return S.review;
@@ -345,7 +345,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
   const stepReady = (
     <div className="space-y-4" data-testid="wizard-ready">
       <p className="text-sm text-mx-mid">
-        LocalForge pairs a planning model with free models that run on this computer and do the writing. Those free models run through Ollama.
+        Wednesday pairs a planning model with free models that run on this computer and do the writing. Those free models run through Ollama.
       </p>
       {chat.systemStats && chat.systemStats.hardware.ram_gb > 0 && (
         <div className="rounded-sm border border-mx-dim bg-mx-panel2 p-3 text-xs" data-testid="ready-hardware">
@@ -382,7 +382,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
         className={"flex w-full items-center justify-between gap-3 rounded-sm border p-3 text-left " + (pickedId === "local" ? "border-mx-bright bg-mx-dim/30" : "border-mx-dim bg-mx-panel2 hover:border-mx-mid")}>
         <span>
           <span className="block text-sm font-semibold text-mx-green">I don't have a paid model</span>
-          <span className="mt-0.5 block text-[11px] text-mx-muted">Use free open-weight models on this computer instead. LocalForge can pick and set them all up for you (slower, and small models plan less reliably).</span>
+          <span className="mt-0.5 block text-[11px] text-mx-muted">Use free open-weight models on this computer instead. Wednesday can pick and set them all up for you (slower, and small models plan less reliably).</span>
         </span>
         <span aria-hidden className="shrink-0 text-mx-green">→</span>
       </button>
@@ -421,7 +421,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
   );
 
   // ---- the planning model ------------------------------------------------------------------
-  // The one LocalForge recommends for this computer comes first, on its own; the rest are folded away.
+  // The one Wednesday recommends for this computer comes first, on its own; the rest are folded away.
   const RECOMMENDED = "Recommended planner";
   const recInstalled = localOptions.find(o => o.roles?.includes(RECOMMENDED) && !o.problem);
   const recDownload = recInstalled ? undefined : ollama.suggested.find(m => m.roles.includes(RECOMMENDED) && !m.problem);
@@ -571,13 +571,13 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
   const stepWritersMode = (
     <div className="space-y-4">
       <p className="text-sm text-mx-mid">
-        Each kind of work goes to its own model. Let localforge pick the best open-weight model that fits this computer, or choose them yourself.
+        Each kind of work goes to its own model. Let Wednesday pick the best open-weight model that fits this computer, or choose them yourself.
       </p>
       <div className="flex flex-col gap-2 text-xs sm:flex-row" role="group" aria-label="Model mode">
         <button type="button" aria-pressed={!advanced} onClick={() => chooseMode("auto")} data-testid="mode-auto"
           className={"flex-1 rounded-sm border px-3 py-3 text-left " + (!advanced ? "border-mx-bright " : "border-mx-dim ") +  + (!advanced ? "bg-mx-dim/60 text-mx-bright" : "text-mx-mid hover:text-mx-bright")}>
           <span className="block font-semibold">Automatic</span>
-          <span className="text-mx-muted">localforge picks, and downloads what's missing</span>
+          <span className="text-mx-muted">Wednesday picks, and downloads what's missing</span>
         </button>
         <button type="button" aria-pressed={advanced} onClick={() => chooseMode("advanced")} data-testid="mode-advanced"
           className={"flex-1 rounded-sm border px-3 py-3 text-left " + (advanced ? "border-mx-bright " : "border-mx-dim ") +  + (advanced ? "bg-mx-dim/60 text-mx-bright" : "text-mx-mid hover:text-mx-bright")}>
@@ -588,7 +588,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
 
       {confirmReset && (
         <div role="alert" data-testid="confirm-reset" className="rounded-sm border border-mx-amber p-3 text-xs text-mx-amber">
-          Automatic would reset {pinned.length} model{pinned.length === 1 ? "" : "s"} you chose ({pinned.map(([, l]) => l).join(", ")}) to localforge's own picks.
+          Automatic would reset {pinned.length} model{pinned.length === 1 ? "" : "s"} you chose ({pinned.map(([, l]) => l).join(", ")}) to Wednesday's own picks.
           To change just one, use its Change button instead.
           <div className="mt-2 flex gap-2">
             <button type="button" data-testid="confirm-reset-yes" onClick={resetAll} className="rounded-sm border border-mx-amber px-2 py-0.5 hover:text-mx-bright">Reset them all</button>
@@ -651,13 +651,13 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
 
   const stepWriters = !advanced ? (
     <div className="space-y-3">
-      <p className="text-sm text-mx-mid">LocalForge picked these for this computer. One model does every job it's good at, so less memory and fewer downloads.</p>
+      <p className="text-sm text-mx-mid">Wednesday picked these for this computer. One model does every job it's good at, so less memory and fewer downloads.</p>
       {autoPlan}
     </div>
   ) : (
     <div className="space-y-3">
       <p className="text-sm text-mx-mid">
-        {advanced ? "Use Change on a row to pick its model. Rows you leave alone stay automatic." : "These are LocalForge's picks for this computer. Anything missing downloads the first time it's needed, or now."}
+        {advanced ? "Use Change on a row to pick its model. Rows you leave alone stay automatic." : "These are Wednesday's picks for this computer. Anything missing downloads the first time it's needed, or now."}
       </p>
       <div className="space-y-2">
         {TASKS.filter(([m]) => targets[m] && m !== "video" && (advanced || m !== "image")).map(([modality, label, blurb]) => {
@@ -815,7 +815,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
       <div className="sticky top-0 z-10 bg-mx-bg pb-2 pt-6">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h1 className="text-lg font-semibold uppercase tracking-widest text-mx-bright glow">{mode === "edit" ? "Change models" : "Set up LocalForge"}</h1>
+            <h1 className="text-lg font-semibold uppercase tracking-widest text-mx-bright glow">{mode === "edit" ? "Change models" : "Set up Wednesday"}</h1>
             <div className="mt-2 w-[min(32rem,70vw)] lg:hidden">{stepper}</div>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" title="Close" data-testid="wizard-x"
@@ -896,7 +896,7 @@ export function ModelWizard({ chat, send, mode, startStep = 0, startRow = null, 
   );
 }
 
-// No paid model: let LocalForge pick and download everything, or choose each model yourself.
+// No paid model: let Wednesday pick and download everything, or choose each model yourself.
 function FreeSetupChoice({ chat, send, onAdvanced, onDone }: { chat: ChatState; send: (obj: object) => void; onAdvanced: () => void; onDone: () => void }) {
   const run = chat.autoSetup;
   const [started, setStarted] = useState(false);
@@ -931,7 +931,7 @@ function FreeSetupChoice({ chat, send, onAdvanced, onDone }: { chat: ChatState; 
           onClick={() => { setStarted(true); send({ type: "auto_free_setup" }); }}
           className="rounded-sm border border-mx-bright bg-mx-dim/30 p-3 text-left hover:border-mx-green">
           <span className="block font-semibold text-mx-bright">Set it all up for me</span>
-          <span className="mt-0.5 block text-[11px] text-mx-muted">LocalForge picks the best free planner and writers that run well on this computer, downloads them, and sets everything up. Recommended.</span>
+          <span className="mt-0.5 block text-[11px] text-mx-muted">Wednesday picks the best free planner and writers that run well on this computer, downloads them, and sets everything up. Recommended.</span>
         </button>
         <button type="button" data-testid="free-advanced" onClick={onAdvanced}
           className="rounded-sm border border-mx-dim p-3 text-left hover:border-mx-mid">

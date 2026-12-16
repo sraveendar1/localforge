@@ -1,8 +1,8 @@
-"""Upgrading installed local models (asked for: "when localforge already has
+"""Upgrading installed local models (asked for: "when wednesday already has
 open-weight models installed, it doesn't check if there's a better one ...
 replace it, like an upgrade, and remove the older ones to free space").
 
-The user chose: ask once, then automatic; and only models localforge itself
+The user chose: ask once, then automatic; and only models wednesday itself
 installed are ever removed on its own.
 """
 
@@ -11,11 +11,11 @@ from unittest.mock import patch
 
 import pytest
 
-import localforge.cli as cli_module
-from localforge import config, upgrades
-from localforge.catalog import load_catalog
-from localforge.hardware import GPU, HardwareProfile
-from localforge.tools import Dispatcher
+import wednesday.cli as cli_module
+from wednesday import config, upgrades
+from wednesday.catalog import load_catalog
+from wednesday.hardware import GPU, HardwareProfile
+from wednesday.tools import Dispatcher
 
 GB = 10**9
 
@@ -42,7 +42,7 @@ def _plan(hw, installed, managed=None, keep=frozenset()):
 def test_a_better_model_that_fits_replaces_the_installed_one():
     plan = _plan(M4_PRO_48, {"qwen2.5-coder:7b"})
     assert [(u.old, u.new.name, u.modalities) for u in plan.upgrades] == [("qwen2.5-coder:7b", "qwen3-coder:30b", ["coding"])]  # docs/general use it until their own models are added
-    assert plan.remove == ["qwen2.5-coder:7b"]  # superseded, and localforge installed it
+    assert plan.remove == ["qwen2.5-coder:7b"]  # superseded, and wednesday installed it
     assert plan.download_gb == pytest.approx(18.6)
     assert plan.freed_gb == pytest.approx(4.7)
 
@@ -99,7 +99,7 @@ def test_the_local_orchestrator_is_never_removed():
     assert plan.remove == []
 
 
-# --- tracking what localforge installed ------------------------------------------
+# --- tracking what wednesday installed ------------------------------------------
 
 
 def test_managed_models_round_trip():
@@ -110,7 +110,7 @@ def test_managed_models_round_trip():
 
 
 def test_a_model_downloaded_during_a_task_is_marked_managed(tmp_path):
-    from localforge.workspace import Workspace
+    from wednesday.workspace import Workspace
 
     class Stub:
         def ensure_available(self, name, on_progress=None):
@@ -121,7 +121,7 @@ def test_a_model_downloaded_during_a_task_is_marked_managed(tmp_path):
 
     entry = next(e for e in load_catalog() if e.name == "qwen2.5-coder:7b")
     d = Dispatcher(M4_16, catalog=[entry], installed=set(), workspace=Workspace(tmp_path, lambda *a: True))
-    with patch.dict("localforge.tools.BACKENDS", {"ollama": Stub()}):
+    with patch.dict("wednesday.tools.BACKENDS", {"ollama": Stub()}):
         d.dispatch("delegate_coding_task", {"instructions": "write it"})
     assert "qwen2.5-coder:7b" in upgrades.managed()
 
@@ -222,7 +222,7 @@ def test_first_time_it_asks_and_always_is_remembered(machine, monkeypatch):
     cli_module._offer_upgrades_at_start()
     assert len(machine) == 1
     assert os.environ[upgrades.AUTO_UPGRADE_ENV_VAR] == "always"
-    assert "LOCALFORGE_AUTO_UPGRADE=always" in config.CONFIG_FILE.read_text()
+    assert "WEDNESDAY_AUTO_UPGRADE=always" in config.CONFIG_FILE.read_text()
 
 
 def test_after_always_it_upgrades_without_asking(machine, monkeypatch):
@@ -250,7 +250,7 @@ def test_upgrade_command_with_yes_replaces_and_removes_the_old_model(monkeypatch
     ollama = FakeOllama()
     monkeypatch.setattr(cli_module, "OllamaBackend", lambda: ollama)
     monkeypatch.setattr(cli_module, "detect_hardware", lambda: M4_PRO_48)
-    cli_module.upgrade(yes=True)  # 7b wasn't installed by localforge here, but the upgrade replaces it
+    cli_module.upgrade(yes=True)  # 7b wasn't installed by wednesday here, but the upgrade replaces it
     assert ollama.pulled == ["qwen3-coder:30b"] and ollama.deleted == ["qwen2.5-coder:7b"]
     assert upgrades.replacement_for("qwen2.5-coder:7b") == "qwen3-coder:30b"
 
@@ -262,13 +262,13 @@ def test_memory_and_the_conversation_carry_over_to_the_upgraded_model(tmp_path, 
     """Memory, facts and the conversation are plain text, kept per project,
     never per model: after an upgrade the next task runs on the new model
     with everything the old one did."""
-    monkeypatch.setattr("localforge.orchestrator.with_cache_points", lambda model, messages: messages)
+    monkeypatch.setattr("wednesday.orchestrator.with_cache_points", lambda model, messages: messages)
     import json as _json
     from unittest.mock import MagicMock
 
-    import localforge.orchestrator as orch
-    from localforge import memory
-    from localforge.workspace import Workspace
+    import wednesday.orchestrator as orch
+    from wednesday import memory
+    from wednesday.workspace import Workspace
 
     root = tmp_path
     memory.save(root, "## Goal\nBuild the status bar (done by the old model).")
@@ -307,9 +307,9 @@ def test_memory_and_the_conversation_carry_over_to_the_upgraded_model(tmp_path, 
     conversation = orch.Conversation(memory=memory.load(root), facts=memory.facts_for_prompt(root))
     installed = {"qwen2.5-coder:7b"}
     monkeypatch.setattr(orch, "_installed_models", lambda: set(installed))
-    monkeypatch.setattr("localforge.tools.load_catalog", lambda: [old, new])
+    monkeypatch.setattr("wednesday.tools.load_catalog", lambda: [old, new])
     monkeypatch.setattr(orch.litellm, "completion_cost", lambda **kw: 0.0)
-    with patch.object(orch, "completion", side_effect=completion), patch.dict("localforge.tools.BACKENDS", {"stub": Local()}):
+    with patch.object(orch, "completion", side_effect=completion), patch.dict("wednesday.tools.BACKENDS", {"stub": Local()}):
         orch.run("first task", "claude-opus-5", hardware=M4_PRO_48, conversation=conversation, workspace=Workspace(root))
         installed.add("qwen3-coder:30b")  # the background upgrade finished
         installed.discard("qwen2.5-coder:7b")  # ...and removed the old model
@@ -334,14 +334,14 @@ def test_a_download_is_only_suggested_if_the_app_would_really_use_it():
     p = _plan(_mac32(), ["devstral-small-2:24b", "qwen2.5:7b"])
     assert all(u.new.name != "qwen2.5-coder:14b" for u in p.upgrades)
     after = {"devstral-small-2:24b", "qwen2.5:7b"} | {u.new.name for u in p.upgrades}
-    picks = {m: e.name for m, e in __import__("localforge.catalog", fromlist=["x"]).recommendations(_mac32(), installed=after).items() if e}
+    picks = {m: e.name for m, e in __import__("wednesday.catalog", fromlist=["x"]).recommendations(_mac32(), installed=after).items() if e}
     for u in p.upgrades:
         assert all(picks[m] == u.new.name for m in u.modalities)
 
 
 def test_every_suggested_model_is_used_afterwards_across_machines():
     import itertools
-    from localforge.catalog import load_catalog, recommendations
+    from wednesday.catalog import load_catalog, recommendations
     names = sorted({e.name for e in load_catalog() if e.runtime == "ollama" and e.modality in upgrades.TEXT_MODALITIES})
     for hw in (_mac(16, 120), _mac(18, 150), _mac(32, 273), _mac(48, 273), _mac(64, 400)):
         for combo in itertools.chain.from_iterable(itertools.combinations(names, k) for k in (1, 2)):
@@ -373,6 +373,6 @@ def test_a_paid_role_isnt_upgraded():
 
 
 def test_the_pinned_decision_model_is_kept(monkeypatch):
-    from localforge import config
+    from wednesday import config
     monkeypatch.setenv(config.DECISION_MODEL_ENV_VAR, "atla/selene-mini")
     assert "atla/selene-mini" in upgrades.local_orchestrator()

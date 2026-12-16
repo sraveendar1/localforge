@@ -4,8 +4,8 @@ import subprocess
 
 import pytest
 
-from localforge import config, connectors
-from localforge.workspace import Workspace, WorkspaceError
+from wednesday import config, connectors
+from wednesday.workspace import Workspace, WorkspaceError
 
 
 def _repo(tmp_path):
@@ -76,7 +76,7 @@ def test_commit_author_comes_from_the_connected_account_when_git_has_none(tmp_pa
     monkeypatch.setenv("HOME", str(tmp_path / "nohome"))
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
     monkeypatch.setenv(connectors.GITHUB_TOKEN_ENV, "t")
-    monkeypatch.setenv("LOCALFORGE_GITHUB_LOGIN", "octo")
+    monkeypatch.setenv("WEDNESDAY_GITHUB_LOGIN", "octo")
     monkeypatch.setattr(connectors, "_github", lambda *a, **k: (_ for _ in ()).throw(OSError("offline")))
     env = connectors.git_env(root, "git commit -m x")
     assert env["GIT_AUTHOR_EMAIL"] == "octo@users.noreply.github.com" and env["GIT_COMMITTER_NAME"] == "octo"

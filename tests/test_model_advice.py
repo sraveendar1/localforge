@@ -4,8 +4,8 @@ the other models, gets a plain warning (never a refusal)."""
 
 import pytest
 
-from localforge import config, delegate_target, model_advice
-from localforge.hardware import GPU, HardwareProfile, apple_bandwidth
+from wednesday import config, delegate_target, model_advice
+from wednesday.hardware import GPU, HardwareProfile, apple_bandwidth
 
 
 def _mac(ram, chip):
@@ -51,7 +51,7 @@ def test_unknown_models_get_no_warning():
 
 
 def test_the_app_marks_the_recommended_planner_and_warns_on_writers(monkeypatch):
-    from localforge import serve
+    from wednesday import serve
 
     monkeypatch.setattr(serve, "detect_hardware", lambda: M4_MAX_64)
     monkeypatch.setattr(serve, "_installed_model_names", lambda *_: {"gemma3:27b", "qwen3-coder:30b", "mistral-small3.2:24b"})
@@ -66,7 +66,7 @@ def test_the_app_marks_the_recommended_planner_and_warns_on_writers(monkeypatch)
 
 
 def test_automatic_gives_each_role_its_own_model_and_they_fit_in_memory_together():
-    from localforge.catalog import load_catalog, resident_capacity_gb, running_gb
+    from wednesday.catalog import load_catalog, resident_capacity_gb, running_gb
 
     plan = model_advice.automatic_plan(M4_MAX_64, {"gemma3:27b", "qwen3-coder:30b", "mistral-small3.2:24b"}, "ollama/qwen3-coder:30b")
     names = {r["model"] for r in plan["roles"].values()}
@@ -87,7 +87,7 @@ def test_an_installed_model_as_good_as_the_pick_saves_the_download():
 
 
 def test_the_panels_show_what_automatic_really_runs(monkeypatch):
-    from localforge import serve
+    from wednesday import serve
 
     monkeypatch.setattr(serve, "detect_hardware", lambda: M4_MAX_64)
     monkeypatch.setattr(serve, "_installed_model_names", lambda *_: {"gemma3:27b", "qwen3-coder:30b", "mistral-small3.2:24b"})

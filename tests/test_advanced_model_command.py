@@ -1,11 +1,11 @@
-"""`localforge advanced-model` (and its /advanced-model REPL twin, dispatched
+"""`wednesday advanced-model` (and its /advanced-model REPL twin, dispatched
 through the same Typer app -- see repl.py): show or override which model
 actually does coding/docs/general work, independently of the orchestrator.
 """
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
-from localforge import delegate_target as dt
+import wednesday.cli as cli_module
+from wednesday import delegate_target as dt
 
 runner = CliRunner()
 
@@ -32,7 +32,7 @@ def test_unknown_modality_is_rejected():
 
 
 def test_pins_a_real_catalog_model():
-    from localforge.catalog import load_catalog
+    from wednesday.catalog import load_catalog
 
     a_coding_model = next(m.name for m in load_catalog() if m.modality == "coding")
     result = runner.invoke(cli_module.app, ["advanced-model", "coding", a_coding_model])
@@ -49,7 +49,7 @@ def test_rejects_a_model_not_in_the_catalog_for_that_modality():
 
 
 def test_setting_auto_clears_a_previous_pin():
-    from localforge.catalog import load_catalog
+    from wednesday.catalog import load_catalog
 
     a_coding_model = next(m.name for m in load_catalog() if m.modality == "coding")
     runner.invoke(cli_module.app, ["advanced-model", "coding", a_coding_model])
@@ -98,6 +98,6 @@ def test_an_unparseable_cloud_target_is_rejected():
 
 
 def test_advanced_model_is_registered_as_a_slash_command():
-    from localforge.repl import slash_commands
+    from wednesday.repl import slash_commands
 
     assert "/advanced-model" in dict(slash_commands())

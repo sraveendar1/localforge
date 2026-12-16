@@ -6,10 +6,10 @@ when the model is no longer used it should go back to sleep")."""
 import io
 from unittest.mock import MagicMock, patch
 
-from localforge import trust
-from localforge.backends import ollama
-from localforge.orchestrator import Conversation, RunResult, RunStats
-from localforge.serve import StdioServer
+from wednesday import trust
+from wednesday.backends import ollama
+from wednesday.orchestrator import Conversation, RunResult, RunStats
+from wednesday.serve import StdioServer
 
 
 def _server(tmp_path, run_fn):
@@ -60,8 +60,8 @@ def test_after_a_task_with_nothing_queued_the_models_are_released(tmp_path):
 
 def test_a_task_that_changed_nothing_runs_no_local_follow_up(tmp_path):
     server = _server(tmp_path, _answer)
-    with patch("localforge.serve.memory.reconcile_open_items") as reconcile, \
-         patch("localforge.serve.brief.evolve_goal") as evolve, patch.object(ollama, "release_models"):
+    with patch("wednesday.serve.memory.reconcile_open_items") as reconcile, \
+         patch("wednesday.serve.brief.evolve_goal") as evolve, patch.object(ollama, "release_models"):
         server.handle({"type": "user_message", "text": "can you read what is in the text file"})
         _finish(server)
     assert not reconcile.called and not evolve.called

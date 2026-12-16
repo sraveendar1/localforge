@@ -2,7 +2,7 @@ import subprocess
 
 import pytest
 
-from localforge import config, connectors, serve
+from wednesday import config, connectors, serve
 
 
 def git(root, *args):
@@ -32,7 +32,7 @@ def test_connectors_are_off_per_project_until_switched_on(tmp_path):
     assert connectors.enabled(tmp_path, "github") and connectors.auto_upload(tmp_path)
     connectors.set_project(tmp_path, "github", enabled=False)
     assert not connectors.auto_upload(tmp_path)  # off means nothing runs automatically
-    assert (tmp_path / ".localforge" / "connectors.json").exists()
+    assert (tmp_path / ".wednesday" / "connectors.json").exists()
 
 
 def test_upload_commits_and_pushes_the_current_branch(repo):
@@ -79,7 +79,7 @@ def test_connecting_checks_the_token_with_github_first(monkeypatch):
     assert "rejected" in connectors.connect_github("ghp_" + "a" * 36)[1] and not saved
     monkeypatch.setattr(connectors, "verify_github", lambda t: ("octocat", ""))
     ok, text = connectors.connect_github("ghp_" + "a" * 36)
-    assert ok and "octocat" in text and saved["LOCALFORGE_GITHUB_LOGIN"] == "octocat"
+    assert ok and "octocat" in text and saved["WEDNESDAY_GITHUB_LOGIN"] == "octocat"
 
 
 def _server(root, monkeypatch):
@@ -211,7 +211,7 @@ def test_push_explains_setup_when_github_is_off(tmp_path, monkeypatch):
 
 
 def test_a_git_push_run_by_a_task_is_always_asked_even_with_auto_approve(repo, monkeypatch, tmp_path):
-    from localforge.workspace import Workspace
+    from wednesday.workspace import Workspace
     root, remote = repo
     git(root, "checkout", "-q", "-b", "main")
     s = serve.StdioServer.__new__(serve.StdioServer)
@@ -442,7 +442,7 @@ def test_a_placeholder_git_identity_is_replaced_by_the_github_account(repo, monk
     root, remote = repo
     git(root, "config", "user.name", "sanjayclaude")
     git(root, "config", "user.email", "sanjayclaude@example.com")
-    monkeypatch.setenv("LOCALFORGE_GITHUB_LOGIN", "sraveendar1")
+    monkeypatch.setenv("WEDNESDAY_GITHUB_LOGIN", "sraveendar1")
 
     class R:
         status_code = 200

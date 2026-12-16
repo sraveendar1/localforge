@@ -1,8 +1,8 @@
 """Long command output is shortened before the orchestrator reads it (condense.py)."""
 
-from localforge import checks
-from localforge.condense import CONDENSE_AT, condense
-from localforge.workspace import Workspace
+from wednesday import checks
+from wednesday.condense import CONDENSE_AT, condense
+from wednesday.workspace import Workspace
 
 
 def _pytest_output(failures=3, noise=400):

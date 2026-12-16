@@ -5,11 +5,11 @@ import types
 
 import pytest
 
-import localforge.serve as serve_module
-from localforge import model_fit, research, trust, upgrades
-from localforge.hardware import GPU, HardwareProfile
-from localforge.orchestrator import Conversation
-from localforge.serve import StdioServer
+import wednesday.serve as serve_module
+from wednesday import model_fit, research, trust, upgrades
+from wednesday.hardware import GPU, HardwareProfile
+from wednesday.orchestrator import Conversation
+from wednesday.serve import StdioServer
 
 
 def _hw():
@@ -125,7 +125,7 @@ def test_the_replaced_model_stays_unless_the_user_said_to_remove_it(tmp_path, fa
 
 
 def test_another_role_pinned_to_the_replaced_model_moves_to_the_new_one(tmp_path, fake, monkeypatch):
-    from localforge import delegate_target as dt, upgrades
+    from wednesday import delegate_target as dt, upgrades
 
     monkeypatch.setenv(dt.TARGET_ENV_VARS["docs"], "ollama:qwen2.5-coder:7b")
     server, out = _server(tmp_path, "{}")

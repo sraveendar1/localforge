@@ -24,10 +24,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from localforge import config, local_transport, orchestrator, serve as serve_module, trust
-from localforge.backends import ollama
-from localforge.hardware import GPU, HardwareProfile
-from localforge.orchestrator import Conversation
+from wednesday import config, local_transport, orchestrator, serve as serve_module, trust
+from wednesday.backends import ollama
+from wednesday.hardware import GPU, HardwareProfile
+from wednesday.orchestrator import Conversation
 
 MODEL = "qwen3-coder:30b"
 MAC = HardwareProfile(os="Darwin", arch="arm64", cpu_cores=16, ram_gb=64, free_disk_gb=500,
@@ -157,7 +157,7 @@ def stand_in(monkeypatch, tmp_path):
     monkeypatch.setattr(ollama, "OLLAMA_BASE_URL", url)
     monkeypatch.setattr(local_transport, "OLLAMA_BASE_URL", url)
     monkeypatch.setattr(ollama.OllamaBackend.__init__, "__defaults__", (url, 300.0))
-    from localforge.backends import BACKENDS
+    from wednesday.backends import BACKENDS
     monkeypatch.setattr(BACKENDS["ollama"], "base_url", url)
     for module in (orchestrator, serve_module):
         monkeypatch.setattr(module, "detect_hardware", lambda: MAC)
@@ -165,7 +165,7 @@ def stand_in(monkeypatch, tmp_path):
     monkeypatch.setattr(ollama, "_sticky_ctx", {})
     monkeypatch.setattr(ollama, "_trained_context", {})
     monkeypatch.setenv(config.FRONTIER_MODEL_ENV_VAR, f"ollama/{MODEL}")
-    monkeypatch.setenv("LOCALFORGE_JUDGE", "off")
+    monkeypatch.setenv("WEDNESDAY_JUDGE", "off")
     yield state
     httpd.shutdown()
 
@@ -277,7 +277,7 @@ def test_a_step_that_keeps_failing_stops_the_build_and_continue_retries_it(stand
 
 
 def test_after_the_build_the_projects_own_checks_run_and_pass(stand_in, tmp_path, monkeypatch):
-    from localforge import checks
+    from wednesday import checks
 
     monkeypatch.setattr(checks, "detect", lambda root: "python3 -c \"import greet; assert greet.greet('x') == 'Hello, x!'\"")
     server, out, project = _app(tmp_path)

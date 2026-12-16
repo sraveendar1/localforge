@@ -2,8 +2,8 @@ import io
 import json
 import types
 from pathlib import Path
-from localforge import trust
-from localforge.serve import StdioServer
+from wednesday import trust
+from wednesday.serve import StdioServer
 
 
 def make_server(tmp_path, **kwargs):

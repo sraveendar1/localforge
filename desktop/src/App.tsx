@@ -25,7 +25,7 @@ import { OllamaSetup } from "./OllamaSetup";
 import { Launchpad, skipLaunchpad } from "./Launchpad";
 import { SignInLink } from "./SignInLink";
 import { VoiceButton } from "./VoiceButton";
-import { addRecentFolder, loadRecentFolders, removeRecentFolders } from "./recentFolders";
+import { addRecentFolder, loadRecentFolders, removeRecentFolders, seedRecentFolders } from "./recentFolders";
 import type { ChatState } from "./state";
 import { SignInBanner } from "./SignInBanner";
 import { SessionHelp } from "./SessionHelp";
@@ -63,24 +63,24 @@ function App() {
   useEffect(() => {
     const win = getCurrentWebviewWindow();
     const ps = [
-      win.listen<string>("localforge-event", e => {
+      win.listen<string>("wednesday-event", e => {
         let ev: any;
         try { ev = JSON.parse(e.payload); } catch { return; }
         setChat(s => applyEvent(s, ev));
       }),
-      win.listen("localforge-exit", () => setChat(s => backendExited(s))),
+      win.listen("wednesday-exit", () => setChat(s => backendExited(s))),
       // Whatever the backend prints to stderr: normally nothing, but a start that
       // fails says why here (a crash, a dyld error) and is shown by BackendStatus.
-      win.listen<string>("localforge-stderr", e => setChat(s => appendBackendLog(s, String(e.payload ?? "")))),
-      // Someone (another window, a second launch, `localforge desktop`) tried to open this project again.
-      win.listen<string>("localforge-duplicate-open", e => {
+      win.listen<string>("wednesday-stderr", e => setChat(s => appendBackendLog(s, String(e.payload ?? "")))),
+      // Someone (another window, a second launch, `wednesday desktop`) tried to open this project again.
+      win.listen<string>("wednesday-duplicate-open", e => {
         const name = String(e.payload ?? "").split(/[\\/]/).filter(Boolean).pop() ?? "This project";
         const text = `You tried to open “${name}” again. It's already open here, so this is the window to use.`;
         setNotice(text);
         setChat(s => applyEvent(s, { type: "system_text", text }));
       }),
       // File menu (the app's menu bar): handled by whatever this window's page currently is.
-      win.listen<string>("localforge-menu", e => menuRef.current(String(e.payload ?? ""))),
+      win.listen<string>("wednesday-menu", e => menuRef.current(String(e.payload ?? ""))),
     ];
     return () => { ps.forEach(p => p.then(f => f())); };
   }, []);
@@ -90,7 +90,7 @@ function App() {
   menuRef.current = (id: string) => {
     const needsProject = id === "connectors" || id === "llm_upgrades";
     if (needsProject && !(chat.connected && !chat.trustRequired)) {
-      setNotice(folder ? "Wait for LocalForge to finish starting, then try again." : "Open a project folder first (File → Open Folder…).");
+      setNotice(folder ? "Wait for Wednesday to finish starting, then try again." : "Open a project folder first (File → Open Folder…).");
       return;
     }
     if (id === "open_folder") openFolder();
@@ -172,6 +172,9 @@ function App() {
     }).catch(() => {});
   }, []);
   useEffect(() => { pruneMissing(); const t = setInterval(pruneMissing, 15000); return () => clearInterval(t); }, [pruneMissing]);
+  useEffect(() => {
+    seedRecentFolders(() => invoke<string[]>("trusted_folders")).then(list => { if (list) setRecentFolders(list); });
+  }, []);
 
   async function startSessionForFolder(dir: string) {
     setMissingFolder(null);
@@ -192,7 +195,7 @@ function App() {
     setChat({ ...initialState, backendStartedAt: Date.now() });
     setRecentFolders(r => addRecentFolder(dir, r));
     try { // No model is passed: the backend uses this project's saved models
-      // (.localforge/models.json), else the user's defaults. Carrying the
+      // (.wednesday/models.json), else the user's defaults. Carrying the
       // last folder's model over would override the next folder's own.
       await invoke<string>("start_session", { folder: dir, model: null });
     } catch (err) {
@@ -203,7 +206,7 @@ function App() {
 
   // Each window is named after its project, and knows which projects are open in windows (for the list).
   useEffect(() => {
-    getCurrentWebviewWindow().setTitle(folder ? `${folder.split(/[\\/]/).filter(Boolean).pop() ?? folder} — LocalForge` : "LocalForge Desktop").catch(() => {});
+    getCurrentWebviewWindow().setTitle(folder ? `${folder.split(/[\\/]/).filter(Boolean).pop() ?? folder} — Wednesday` : "Wednesday").catch(() => {});
   }, [folder]);
   const refreshOpenWindows = useCallback(() => {
     invoke<{ label: string; folder: string }[]>("open_windows").then(rows => setOpenElsewhere(rows.map(r => r.folder.toLowerCase()))).catch(() => {});
@@ -219,7 +222,7 @@ function App() {
   const openInNewWindow = (dir: string) => { setRecentFolders(r => addRecentFolder(dir, r)); invoke("open_project_window", { folder: dir }).then(refreshOpenWindows).catch(err => setNotice(String(err))); };
 
   // Set when the app is launched with a folder to open directly (e.g.
-  // `localforge desktop`'s hand-off from a terminal session -- see cli.py's
+  // `wednesday desktop`'s hand-off from a terminal session -- see cli.py's
   // desktop_command and lib.rs's get_initial_folder). Runs once on mount,
   // after startSessionForFolder exists (function declarations hoist within
   // the component body, so this is safe regardless of source order).
@@ -400,7 +403,7 @@ function App() {
   return (
     <div className="flex h-full flex-col bg-mx-bg text-mx-mid">
       <header className="flex items-center gap-2 whitespace-nowrap border-b border-mx-dim px-4 py-2 lg:gap-3">
-        <span className="shrink-0 font-semibold glow" data-testid="brand">localforge</span>
+        <span className="shrink-0 font-semibold glow" data-testid="brand">wednesday</span>
         <span className={"h-2 w-2 shrink-0 rounded-full " + (chat.connected ? "bg-mx-bright" : "bg-mx-dim")} title={chat.connected ? "Connected" : "Not connected"} />
         <span className="min-w-0 truncate text-sm text-mx-muted" title={folder ?? ""}>{folder ?? "No folder"}</span>
         {gitBranch && <span className="shrink-0 rounded-sm border border-mx-dim px-1.5 text-xs text-mx-green" data-testid="git-branch" title="Current git branch">⎇ {gitBranch}</span>}
@@ -438,7 +441,7 @@ function App() {
       {chat.status && <div className="border-b border-mx-dim px-4 py-1 text-xs text-mx-muted">{chat.status}</div>}
       {folder && !chat.connected && chat.backendExited && !chat.trustDeclined && chat.messages.length > 0 && (
         <div className="flex items-center gap-3 border-b border-mx-red bg-mx-panel px-4 py-1 text-xs text-mx-red" role="alert" data-testid="backend-lost">
-          <span>The localforge backend stopped, so nothing more will run.{chat.backendLog.length ? ` Last message: ${chat.backendLog[chat.backendLog.length - 1].slice(0, 160)}` : ""}</span>
+          <span>The Wednesday backend stopped, so nothing more will run.{chat.backendLog.length ? ` Last message: ${chat.backendLog[chat.backendLog.length - 1].slice(0, 160)}` : ""}</span>
           <button type="button" className="rounded-sm border border-mx-red px-2 py-0.5 hover:text-mx-bright" onClick={() => startSessionForFolder(folder)}>Restart</button>
         </div>
       )}
@@ -516,7 +519,7 @@ function App() {
                 <h1 className="text-sm font-semibold uppercase tracking-widest text-mx-amber glow">Trust this folder?</h1>
                 <p className="max-w-md font-mono text-xs text-mx-muted">{chat.trustRequired}</p>
                 <p className="max-w-md text-xs text-mx-mid">
-                  localforge hasn't run here before. Trusting it lets the orchestrator read, create, change, move
+                  Wednesday hasn't run here before. Trusting it lets the orchestrator read, create, change, move
                   and delete files in this folder and run commands in it -- each change still asks for approval
                   first (or Auto-approve) unless you decline here.
                 </p>
@@ -610,7 +613,7 @@ function App() {
               ref={inputRef}
               rows={3}
               className={"flex-1 resize-none rounded border bg-mx-panel2 p-2 text-sm " + (awaitingInput || chat.planPending ? "border-mx-amber" : "border-mx-dim")}
-              placeholder={chat.trustRequired ? "Trust this folder above to start" : chat.planPending ? "Approve the plan, or say what to change…" : awaitingInput ? "Answer localforge's question…" : chat.connected ? (chat.messages.length === 0 ? "Describe what you want to build or change…  (type / for commands; paste or drop an image)" : "Ask localforge, or type / for commands. Paste or drop an image to attach it…") : folder ? (chat.backendExited ? "localforge isn't running" : "Waiting for localforge to start…") : "Open a folder to start"}
+              placeholder={chat.trustRequired ? "Trust this folder above to start" : chat.planPending ? "Approve the plan, or say what to change…" : awaitingInput ? "Answer Wednesday's question…" : chat.connected ? (chat.messages.length === 0 ? "Describe what you want to build or change…  (type / for commands; paste or drop an image)" : "Ask Wednesday, or type / for commands. Paste or drop an image to attach it…") : folder ? (chat.backendExited ? "Wednesday isn't running" : "Waiting for Wednesday to start…") : "Open a folder to start"}
               value={input}
               onChange={e => { setInput(e.target.value); setSlashActive(0); }}
               onPaste={onPaste}

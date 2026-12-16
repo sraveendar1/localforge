@@ -17,11 +17,11 @@ from unittest.mock import patch
 
 import pytest
 
-from localforge import brief, verify
-from localforge.catalog import ModelEntry
-from localforge.hardware import HardwareProfile
-from localforge.tools import LOCAL_RULES, Dispatcher, _split_notes
-from localforge.workspace import Workspace
+from wednesday import brief, verify
+from wednesday.catalog import ModelEntry
+from wednesday.hardware import HardwareProfile
+from wednesday.tools import LOCAL_RULES, Dispatcher, _split_notes
+from wednesday.workspace import Workspace
 
 CODER = [ModelEntry(name="coder", modality="coding", runtime="stub", min_vram_gb=0, min_ram_gb=4, disk_gb=1, quality_tier=1)]
 AGENTS = """# Project brief
@@ -70,7 +70,7 @@ def project(tmp_path):
 
 def _run(project, local, args, approver=lambda *a: True):
     d = Dispatcher(_hw(), catalog=CODER, workspace=Workspace(project, approver))
-    with patch.dict("localforge.tools.BACKENDS", {"stub": local}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": local}):
         return d.dispatch("delegate_coding_task", args)
 
 

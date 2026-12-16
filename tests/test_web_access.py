@@ -1,4 +1,4 @@
-"""Option A for web access: the orchestrator researches through localforge's
+"""Option A for web access: the orchestrator researches through wednesday's
 own web_search/fetch_url and passes findings to local models (which have no
 internet), and a CLI orchestrator's own agent tools are switched off.
 
@@ -16,9 +16,9 @@ from unittest.mock import MagicMock, patch
 import httpx
 import pytest
 
-from localforge import cli_transport, config, web
-from localforge.hardware import HardwareProfile
-from localforge.tools import ActivityHooks, Dispatcher, build_tool_schemas
+from wednesday import cli_transport, config, web
+from wednesday.hardware import HardwareProfile
+from wednesday.tools import ActivityHooks, Dispatcher, build_tool_schemas
 
 
 def _hw() -> HardwareProfile:
@@ -67,7 +67,7 @@ def test_a_web_failure_goes_back_to_the_orchestrator_as_text():
 
 
 def test_system_prompt_says_local_models_have_no_internet():
-    import localforge.orchestrator as orch
+    import wednesday.orchestrator as orch
 
     assert "no internet access" in orch.SYSTEM_PROMPT
     assert "web_search" in orch.SYSTEM_PROMPT and "fetch_url" in orch.SYSTEM_PROMPT
@@ -205,7 +205,7 @@ def test_cli_orchestrator_runs_in_an_empty_scratch_dir_with_the_prompt_on_stdin(
     assert "hi there" in kwargs["input"]
     assert not any("hi there" in arg for arg in run.call_args.args[0])
     assert kwargs["cwd"] != os.getcwd()
-    assert "localforge-orchestrator-" in kwargs["cwd"]
+    assert "wednesday-orchestrator-" in kwargs["cwd"]
     assert not os.path.exists(kwargs["cwd"])  # cleaned up afterwards
 
 
@@ -230,11 +230,11 @@ def test_render_prompt_lists_web_tools_and_answers_plain_chat_directly():
 def test_web_activity_line_renders_markup_and_keeps_brackets_in_urls(monkeypatch, tmp_path):
     from typer.testing import CliRunner
 
-    import localforge.cli as cli_module
-    from localforge.orchestrator import RunResult, RunStats
+    import wednesday.cli as cli_module
+    from wednesday.orchestrator import RunResult, RunStats
 
     monkeypatch.setattr(cli_module.config, "CONFIG_FILE", tmp_path / "config.env")
-    monkeypatch.delenv("LOCALFORGE_AUTH_METHOD", raising=False)
+    monkeypatch.delenv("WEDNESDAY_AUTH_METHOD", raising=False)
 
     def fake_run(task, frontier_model, cli_provider=None, hooks=None, **kwargs):
         hooks.on_tool("fetch_url", "https://example.com/a?x=[1]")

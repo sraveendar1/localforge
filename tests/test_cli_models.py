@@ -6,8 +6,8 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
-from localforge.backends.ollama import OllamaBackend
+import wednesday.cli as cli_module
+from wednesday.backends.ollama import OllamaBackend
 
 INSTALLED = [
     {"name": "qwen2.5-coder:14b", "size": 9_000_000_000, "modified_at": "2026-09-20T01:00:00Z"},
@@ -101,6 +101,6 @@ def test_help_command_matches_top_level_help():
     help_flag = runner.invoke(cli_module.app, ["--help"])
     help_command = runner.invoke(cli_module.app, ["help"])
     assert help_command.exit_code == 0
-    assert "Usage: localforge" in help_command.output
+    assert "Usage: wednesday" in help_command.output
     assert "delete" in help_command.output and "setup" in help_command.output
     assert help_command.output == help_flag.output

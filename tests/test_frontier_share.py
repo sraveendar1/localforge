@@ -4,7 +4,7 @@ done by the frontier model and not the open-weight models").
 
 Measured live through `claude -p` on one ordinary step:
 * Claude Code's own default system prompt: ~8,100 tokens every step, with
-  its tools off and irrelevant here. Replaced by localforge's (~1,960).
+  its tools off and irrelevant here. Replaced by wednesday's (~1,960).
 * The built-in `advisor` tool, left on by `--tools ""`, sent the whole
   conversation to Opus: 75% of that step's cost, invisible in `usage`.
 * Cached input is reported apart from input_tokens and wasn't counted.
@@ -13,17 +13,17 @@ Measured live through `claude -p` on one ordinary step:
 import json
 from unittest.mock import patch
 
-from localforge import cli_transport, config
-from localforge.catalog import ModelEntry
-from localforge.hardware import HardwareProfile
-from localforge.tools import MAX_EDIT_LINES, Dispatcher
-from localforge.workspace import Workspace
+from wednesday import cli_transport, config
+from wednesday.catalog import ModelEntry
+from wednesday.hardware import HardwareProfile
+from wednesday.tools import MAX_EDIT_LINES, Dispatcher
+from wednesday.workspace import Workspace
 
 MESSAGES = [{"role": "system", "content": "RULES"}, {"role": "user", "content": "add hello.py"}]
 TOOLS = [{"type": "function", "function": {"name": "read_file", "description": "Read.", "parameters": {"properties": {"path": {"type": "string"}}, "required": ["path"]}}}]
 
 
-# --- claude gets localforge's system prompt, not Claude Code's ---------------------------
+# --- claude gets wednesday's system prompt, not Claude Code's ---------------------------
 
 
 def test_claude_gets_our_instructions_as_its_system_prompt():
@@ -51,7 +51,7 @@ def test_claudes_advisor_tool_is_switched_off():
     args = config.FRONTIER_CLI_AUTH["anthropic"]["isolation_args"]
     # every tool is removed; a deny rule naming "advisor" is rejected by newer claude versions
     assert args[args.index("--tools") + 1] == "" and "--disallowed-tools" not in args
-    # the user's own ~/.claude settings (advisorModel: opus, hooks...) never apply to localforge's calls
+    # the user's own ~/.claude settings (advisorModel: opus, hooks...) never apply to wednesday's calls
     assert args[args.index("--setting-sources") + 1] == "project"
     for flag in ("--tools",):  # variadic: must be followed by another option
         assert args[args.index(flag) + 2].startswith("--")
@@ -125,7 +125,7 @@ def test_instructions_full_of_code_are_refused(tmp_path):
     local = Local()
     d = Dispatcher(_hw(), catalog=CODER, workspace=Workspace(tmp_path, lambda *a: True))
     code = "```python\n" + "\n".join(f"v{i} = {i}" for i in range(20)) + "\n```"
-    with patch.dict("localforge.tools.BACKENDS", {"stub": local}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": local}):
         out = d.dispatch("delegate_coding_task", {"instructions": f"write exactly this:\n{code}", "path": "v.py"})
     assert out.startswith("delegate_coding_task failed:") and "20 lines of code" in out
     assert local.prompts == []  # nothing was sent
@@ -134,13 +134,13 @@ def test_instructions_full_of_code_are_refused(tmp_path):
 def test_a_short_interface_in_the_instructions_is_fine(tmp_path):
     local = Local()
     d = Dispatcher(_hw(), catalog=CODER, workspace=Workspace(tmp_path, lambda *a: True))
-    with patch.dict("localforge.tools.BACKENDS", {"stub": local}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": local}):
         d.dispatch("delegate_coding_task", {"instructions": "implement:\n```python\ndef slugify(text: str) -> str: ...\n```"})
     assert len(local.prompts) == 1
 
 
 def test_the_orchestrator_is_told_its_four_jobs():
-    from localforge.orchestrator import SYSTEM_PROMPT
+    from wednesday.orchestrator import SYSTEM_PROMPT
 
     for job in ("plan the work", "delegate the writing", "validate what they produce", "reconcile"):
         assert job in SYSTEM_PROMPT
@@ -149,8 +149,8 @@ def test_the_orchestrator_is_told_its_four_jobs():
 
 def test_the_planner_never_writes_code_itself(tmp_path, monkeypatch):
     """Code comes only from the coding model: edit_file on a source file and shell writes into one are refused."""
-    from localforge import tools
-    from localforge.workspace import Workspace
+    from wednesday import tools
+    from wednesday.workspace import Workspace
 
     (tmp_path / "app.py").write_text("x = 1\n")
     (tmp_path / "notes.txt").write_text("todo\n")

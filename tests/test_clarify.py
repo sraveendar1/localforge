@@ -9,10 +9,10 @@ from unittest.mock import MagicMock, patch
 import pytest
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
-import localforge.orchestrator as orch
-from localforge.background import Approval, TaskRunner
-from localforge.catalog import ModelEntry
+import wednesday.cli as cli_module
+import wednesday.orchestrator as orch
+from wednesday.background import Approval, TaskRunner
+from wednesday.catalog import ModelEntry
 
 
 @pytest.fixture(autouse=True)
@@ -85,12 +85,12 @@ def test_a_local_model_answers_the_specific_question(capsys):
             seen["prompt"] = prompt
             return {"type": "text", "content": "It adds one print line to app.py; nothing else changes.", "tokens": 12}
 
-    from localforge.catalog import ModelEntry
+    from wednesday.catalog import ModelEntry
 
     entry = ModelEntry(name="keeper", modality="general", runtime="stub", min_vram_gb=0, min_ram_gb=4, disk_gb=1, quality_tier=1)
     with (
         patch.object(cli_module.memory, "keeper", return_value=entry),
-        patch.dict("localforge.backends.BACKENDS", {"stub": Local()}),
+        patch.dict("wednesday.backends.BACKENDS", {"stub": Local()}),
     ):
         runner.ask_question("what exactly does this change?")
     out = " ".join(capsys.readouterr().out.replace("│", " ").split())
@@ -108,7 +108,7 @@ def test_without_a_local_model_the_plain_explanation_is_still_given(capsys):
 
 
 def test_the_repl_routes_questions_and_still_takes_answers():
-    from localforge import repl
+    from wednesday import repl
 
     runner = MagicMock()
     runner.busy = False
@@ -146,7 +146,7 @@ def test_a_side_question_is_answered_from_cache_not_a_fresh_read(capsys):
     entry = ModelEntry(name="keeper", modality="general", runtime="stub", min_vram_gb=0, min_ram_gb=4, disk_gb=1, quality_tier=1)
     with (
         patch.object(cli_module.memory, "keeper", return_value=entry),
-        patch.dict("localforge.backends.BACKENDS", {"stub": Local()}),
+        patch.dict("wednesday.backends.BACKENDS", {"stub": Local()}),
     ):
         cli_module._answer_side_question("what is this project built with?")
     out = " ".join(capsys.readouterr().out.replace("│", " ").split())

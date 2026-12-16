@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "LocalForge Desktop",
-  "version": "20261210.3.0",
-  "identifier": "com.localforge.desktop",
+  "productName": "Wednesday",
+  "version": "20261216.1.0",
+  "identifier": "com.wednesday.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "LocalForge Desktop",
+        "title": "Wednesday",
         "width": 800,
         "height": 600,
         "dragDropEnabled": false
@@ -33,7 +33,7 @@
       "icons/icon.ico"
     ],
     "externalBin": [
-      "binaries/localforge"
+      "binaries/wednesday"
     ],
     "macOS": {
       "signingIdentity": "-",

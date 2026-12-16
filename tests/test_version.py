@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-import localforge
-from localforge import cli
+import wednesday
+from wednesday import cli
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("set_version", ROOT / "scripts" / "set_version.py")
@@ -19,7 +19,7 @@ spec.loader.exec_module(sv)
 
 
 def test_the_source_version_is_a_calendar_version():
-    assert sv.valid(localforge.__version__)
+    assert sv.valid(wednesday.__version__)
 
 
 @pytest.mark.parametrize("good", ["20261013.1", "20261231.12"])
@@ -51,25 +51,25 @@ def test_every_file_carrying_the_version_agrees():
 
 
 def test_the_semver_files_get_a_trailing_zero():
-    version = localforge.__version__
+    version = wednesday.__version__
     assert json.loads((ROOT / "desktop/src-tauri/tauri.conf.json").read_text())["version"] == version + ".0"
     assert json.loads((ROOT / "desktop/package.json").read_text())["version"] == version + ".0"
 
 
 def test_the_package_version_comes_from_the_source():
     pyproject = (ROOT / "pyproject.toml").read_text()
-    assert 'dynamic = ["version"]' in pyproject and 'path = "src/localforge/__init__.py"' in pyproject
+    assert 'dynamic = ["version"]' in pyproject and 'path = "src/wednesday/__init__.py"' in pyproject
 
 
 def test_dash_dash_version_prints_it():
     result = CliRunner().invoke(cli.app, ["--version"])
-    assert result.exit_code == 0 and result.output.strip() == f"localforge {localforge.__version__}"
+    assert result.exit_code == 0 and result.output.strip() == f"Wednesday {wednesday.__version__}"
 
 
 def test_a_push_must_raise_the_version(tmp_path):
     repo = tmp_path / "r"
-    (repo / "src/localforge").mkdir(parents=True)
-    (repo / "src/localforge/__init__.py").write_text(f'__version__ = "{localforge.__version__}"\n')
+    (repo / "src/wednesday").mkdir(parents=True)
+    (repo / "src/wednesday/__init__.py").write_text(f'__version__ = "{wednesday.__version__}"\n')
     run = lambda *a: subprocess.run(["git", *a], cwd=repo, check=True, capture_output=True)
     run("init", "-q")
     run("-c", "user.email=a@b", "-c", "user.name=t", "add", "-A")
@@ -79,12 +79,12 @@ def test_a_push_must_raise_the_version(tmp_path):
     sv.ROOT = repo
     try:
         assert "already at" in sv.newer_than("HEAD")
-        (repo / "src/localforge/__init__.py").write_text('__version__ = "99990101.1"\n')
-        sv.INIT = repo / "src/localforge/__init__.py"
+        (repo / "src/wednesday/__init__.py").write_text('__version__ = "99990101.1"\n')
+        sv.INIT = repo / "src/wednesday/__init__.py"
         assert sv.newer_than("HEAD") is None
     finally:
         sv.ROOT = original
-        sv.INIT = original / "src/localforge/__init__.py"
+        sv.INIT = original / "src/wednesday/__init__.py"
 
 
 def test_the_release_is_named_after_the_version():
@@ -94,6 +94,6 @@ def test_the_release_is_named_after_the_version():
 
 
 def test_the_backend_reports_its_version_when_ready(tmp_path):
-    from localforge import serve
+    from wednesday import serve
 
-    assert serve.__version__ == localforge.__version__
+    assert serve.__version__ == wednesday.__version__

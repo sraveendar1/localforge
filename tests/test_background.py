@@ -1,7 +1,7 @@
 """Tasks run in the background while the prompt stays live.
 
 Reported: streaming "takes over the terminal", so no slash commands or
-new tasks while localforge works. Now: a status bar instead of a token
+new tasks while wednesday works. Now: a status bar instead of a token
 dump, /summary mid-task, typed tasks queue, /tell adds to the running
 task, /stop and Ctrl+C cancel it, and approvals are answered on the prompt.
 """
@@ -12,13 +12,13 @@ from unittest.mock import MagicMock, call, patch
 
 import pytest
 
-import localforge.cli as cli_module
-import localforge.orchestrator as orch
+import wednesday.cli as cli_module
+import wednesday.orchestrator as orch
 import os
 
-from localforge import background as background_module
-from localforge.background import TaskRunner
-from localforge.hardware import HardwareProfile
+from wednesday import background as background_module
+from wednesday.background import TaskRunner
+from wednesday.hardware import HardwareProfile
 
 
 def _wait(predicate, timeout=3.0):
@@ -197,9 +197,9 @@ def test_background_activity_compresses_local_output(monkeypatch, capsys):
 def test_background_answer_is_collected_then_printed_once(monkeypatch):
     from typer.testing import CliRunner
 
-    from localforge.orchestrator import RunResult, RunStats
+    from wednesday.orchestrator import RunResult, RunStats
 
-    monkeypatch.delenv("LOCALFORGE_AUTH_METHOD", raising=False)
+    monkeypatch.delenv("WEDNESDAY_AUTH_METHOD", raising=False)
     runner = TaskRunner(lambda t: None)
     act = cli_module._BackgroundActivity("gpt-5", runner)
     monkeypatch.setattr(cli_module._session, "make_activity", lambda model: act)
@@ -221,7 +221,7 @@ def test_approval_in_the_background_respects_always(monkeypatch):
     act = cli_module._BackgroundActivity("m", runner)
     cli_module.console.push_theme(cli_module.theme.get_theme("matrix"))
     try:
-        from localforge.background import Approval
+        from wednesday.background import Approval
 
         monkeypatch.setattr(runner, "ask", lambda kind, title, detail="": Approval(kind, title, allowed=True, always=True))
         assert act.approve("write", "Create a.py", "+x") is True
@@ -271,7 +271,7 @@ def test_commands_without_a_background_runner_say_so():
 
 
 def test_the_repl_routes_tasks_to_the_runner_and_blocks_risky_commands(monkeypatch):
-    from localforge import repl
+    from wednesday import repl
 
     runner = MagicMock()
     runner.approval = None
@@ -296,7 +296,7 @@ def test_the_repl_blocks_scratch_and_memory_mutations_while_busy_but_not_reads(m
     backing its Workspace) -- reported: a slash command sometimes made the
     running task silently stop. Plain /memory and /scratch only read, so
     they still run while busy, like /usage does."""
-    from localforge import repl
+    from wednesday import repl
 
     runner = MagicMock()
     runner.approval = None
@@ -319,7 +319,7 @@ def test_a_question_typed_while_busy_is_answered_on_the_side_not_queued():
     the task instead of answering it. A plain question (detected by
     _looks_like_a_question) is now handed to ask_side_question instead of
     submit -- as long as there's a handler and a task is actually running."""
-    from localforge import repl
+    from wednesday import repl
 
     runner = MagicMock()
     runner.approval = None
@@ -338,7 +338,7 @@ def test_a_question_falls_back_to_the_queue_without_a_side_question_handler():
     """ask_side_question returns False when there's no handler wired up (or
     nothing is actually running) -- the input queues as an ordinary task,
     same as before this feature existed."""
-    from localforge import repl
+    from wednesday import repl
 
     runner = MagicMock()
     runner.approval = None
@@ -378,7 +378,7 @@ def test_task_runner_ask_side_question_is_false_without_a_handler_or_when_idle()
 
 
 def test_the_repl_answers_approvals_from_the_prompt():
-    from localforge import repl
+    from wednesday import repl
 
     runner = MagicMock()
     runner.busy = False
@@ -390,7 +390,7 @@ def test_the_repl_answers_approvals_from_the_prompt():
 
 
 def test_ctrl_c_with_a_task_running_stops_the_task_not_the_session():
-    from localforge import repl
+    from wednesday import repl
 
     runner = MagicMock()
     runner.busy = True

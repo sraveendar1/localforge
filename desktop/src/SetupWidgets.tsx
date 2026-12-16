@@ -4,7 +4,7 @@ import type { SetupCheck, SetupChecks } from "./state";
 // Small pieces of the first-run experience, shared by the model wizard and the getting-started
 // card. Ideas borrowed from Paperclip's onboarding (one question per screen, a labelled progress
 // strip, provider tiles that carry how you'd connect, one state-aware primary button, a plain
-// environment check), drawn in localforge's own Matrix style.
+// environment check), drawn in Wednesday's own Matrix style.
 
 // ---- a labelled, segmented progress strip --------------------------------------------------
 export function StepStrip({ titles, step }: { titles: readonly string[]; step: number }) {

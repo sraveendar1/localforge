@@ -8,9 +8,9 @@ import json
 import os
 import time
 
-import localforge.cli as cli_module
-from localforge import config, trust
-from localforge.serve import StdioServer
+import wednesday.cli as cli_module
+from wednesday import config, trust
+from wednesday.serve import StdioServer
 
 
 def make_server(tmp_path, model="test-model", cli_provider=None):

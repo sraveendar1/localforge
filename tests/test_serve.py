@@ -1,4 +1,4 @@
-"""The desktop app drives localforge through `localforge serve --stdio`; these pin
+"""The desktop app drives wednesday through `wednesday serve --stdio`; these pin
 the JSON-lines protocol, the approval bridge and cancel."""
 
 import dataclasses
@@ -7,9 +7,9 @@ import json
 import threading
 import time
 
-from localforge import trust
-from localforge.orchestrator import OrchestrationError
-from localforge.serve import StdioServer
+from wednesday import trust
+from wednesday.orchestrator import OrchestrationError
+from wednesday.serve import StdioServer
 
 
 @dataclasses.dataclass

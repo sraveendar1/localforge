@@ -1,4 +1,4 @@
-from localforge.cli import _usage_bar
+from wednesday.cli import _usage_bar
 
 
 def _block_counts(rendered: str) -> tuple[int, int]:

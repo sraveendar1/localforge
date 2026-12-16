@@ -8,9 +8,9 @@ import types
 
 import pytest
 
-from localforge.backends import cloud as cloud_module
-from localforge.backends.cloud import CloudApiBackend, CloudCliBackend, CloudProviderNotConfigured
-from localforge import cli_transport
+from wednesday.backends import cloud as cloud_module
+from wednesday.backends.cloud import CloudApiBackend, CloudCliBackend, CloudProviderNotConfigured
+from wednesday import cli_transport
 
 
 def _fake_completion_response(text="print('hi')", completion_tokens=42):

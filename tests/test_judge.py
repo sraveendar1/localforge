@@ -11,10 +11,10 @@ from unittest.mock import patch
 
 import pytest
 
-from localforge.catalog import ModelEntry
-from localforge.hardware import HardwareProfile
-from localforge.tools import Dispatcher
-from localforge.workspace import Workspace
+from wednesday.catalog import ModelEntry
+from wednesday.hardware import HardwareProfile
+from wednesday.tools import Dispatcher
+from wednesday.workspace import Workspace
 
 CODER = ModelEntry(name="coder", modality="coding", runtime="stub", min_vram_gb=0, min_ram_gb=4, disk_gb=1, quality_tier=1)
 JUDGE = ModelEntry(name="judge-model", modality="judge", runtime="stub", min_vram_gb=0, min_ram_gb=4, disk_gb=1, quality_tier=1)
@@ -54,7 +54,7 @@ def _dispatcher(project, local, installed=None):
     dispatcher = Dispatcher(
         _hw(), catalog=CATALOG, installed=installed, workspace=Workspace(project, lambda *a: True)
     )
-    return dispatcher, patch.dict("localforge.tools.BACKENDS", {"stub": local})
+    return dispatcher, patch.dict("wednesday.tools.BACKENDS", {"stub": local})
 
 
 # --- resolving the judge model ----------------------------------------------
@@ -158,7 +158,7 @@ def test_a_stand_in_model_is_actually_used_when_the_dedicated_judge_is_missing(p
 
     local = TwoModelLocal()
     dispatcher = Dispatcher(_hw(), catalog=[CODER, other], installed={CODER.name, other.name}, workspace=Workspace(project, lambda *a: True))
-    with patch.dict("localforge.tools.BACKENDS", {"stub": local}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": local}):
         reason = dispatcher._judge_check("task", "output", exclude=CODER.name)
     assert reason == "missing edge case"
     assert local.calls == [other.name]  # never the excluded writer
@@ -169,7 +169,7 @@ def test_the_stand_in_prefers_a_different_model_over_the_writer_when_one_exists(
     one -- not just "some installed model", specifically not the writer."""
     other = ModelEntry(name="general-model", modality="general", runtime="stub", min_vram_gb=0, min_ram_gb=4, disk_gb=1, quality_tier=1)
     dispatcher = Dispatcher(_hw(), catalog=[CODER, other], installed={CODER.name, other.name}, workspace=Workspace(project, lambda *a: True))
-    with patch.dict("localforge.tools.BACKENDS", {"stub": Local()}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": Local()}):
         entry = dispatcher.judge(exclude=CODER.name)
     assert entry.name == other.name
 
@@ -235,7 +235,7 @@ def test_the_judge_call_overlaps_with_the_syntax_check(project):
         return None, None  # no checker for this extension: never blocks the write
 
     dispatcher, ctx = _dispatcher(project, SlowJudge(), installed={CODER.name, JUDGE.name})
-    with ctx, patch("localforge.tools.verify.check", side_effect=fake_check):
+    with ctx, patch("wednesday.tools.verify.check", side_effect=fake_check):
         result = dispatcher.dispatch("delegate_coding_task", {"instructions": "write it", "path": "out.txt"})
     assert "WARNING" not in result
     assert order.index("verify") < order.index("judge-end")
@@ -263,7 +263,7 @@ def test_exclude_tracks_whichever_model_actually_wrote_the_output_after_a_crash_
     dispatcher = Dispatcher(
         _hw(), catalog=[big, small], installed={big.name, small.name}, workspace=Workspace(project, lambda *a: True)
     )
-    with patch.dict("localforge.tools.BACKENDS", {"stub": local}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": local}):
         result = dispatcher.dispatch("delegate_coding_task", {"instructions": "write x"})
     assert result.startswith("code from small")
     # "big" (never the actual writer) is called twice: the crashing first
@@ -274,7 +274,7 @@ def test_exclude_tracks_whichever_model_actually_wrote_the_output_after_a_crash_
 
 def test_a_paid_writer_is_not_judged_by_a_weaker_local_model(monkeypatch):
     """Reported: a local stand-in judge kept 'rejecting' a paid Haiku's output over fine details."""
-    from localforge.tools import Dispatcher
+    from wednesday.tools import Dispatcher
 
     d = Dispatcher.__new__(Dispatcher)
     d._last_delegate_cloud = True
@@ -283,9 +283,9 @@ def test_a_paid_writer_is_not_judged_by_a_weaker_local_model(monkeypatch):
 
 
 def test_the_judge_can_be_switched_off(monkeypatch):
-    from localforge.tools import Dispatcher
+    from wednesday.tools import Dispatcher
 
-    monkeypatch.setenv("LOCALFORGE_JUDGE", "off")
+    monkeypatch.setenv("WEDNESDAY_JUDGE", "off")
     d = Dispatcher.__new__(Dispatcher)
     d._last_delegate_cloud = False
     d.judge = lambda exclude=None: (_ for _ in ()).throw(AssertionError("must not even look for a judge"))
@@ -297,11 +297,11 @@ def test_a_stand_in_judge_is_only_used_when_it_is_already_loaded(project):
     # Loading a second big model just to second-guess the first evicted the
     # writer or the planner and made every step slow (reported on a 64 GB Mac).
     dispatcher, ctx = _dispatcher(project, Local(), installed={CODER.name})
-    with ctx, patch("localforge.tools.resident_models", return_value=set()):
+    with ctx, patch("wednesday.tools.resident_models", return_value=set()):
         assert dispatcher.judge() is None
     dispatcher, ctx = _dispatcher(project, Local(), installed={CODER.name})
-    with ctx, patch("localforge.tools.resident_models", return_value={CODER.name}):
+    with ctx, patch("wednesday.tools.resident_models", return_value={CODER.name}):
         assert dispatcher.judge().name == CODER.name
     dispatcher, ctx = _dispatcher(project, Local(), installed={CODER.name, JUDGE.name})
-    with ctx, patch("localforge.tools.resident_models", return_value=set()):
+    with ctx, patch("wednesday.tools.resident_models", return_value=set()):
         assert dispatcher.judge().name == JUDGE.name  # a dedicated judge is always used

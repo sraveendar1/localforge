@@ -1,16 +1,16 @@
 """Keys never reach a model or a command it runs (keyguard.py)."""
 
-from localforge import keyguard
-from localforge.tools import Dispatcher
-from localforge.workspace import Workspace
-from localforge.hardware import HardwareProfile
+from wednesday import keyguard
+from wednesday.tools import Dispatcher
+from wednesday.workspace import Workspace
+from wednesday.hardware import HardwareProfile
 
 KEY = "sk-ant-api03-" + "A" * 40
 
 
 def test_commands_a_model_runs_get_no_keys(tmp_path, monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", KEY)
-    monkeypatch.setenv("LOCALFORGE_GITHUB_TOKEN", "ghp_" + "b" * 36)
+    monkeypatch.setenv("WEDNESDAY_GITHUB_TOKEN", "ghp_" + "b" * 36)
     monkeypatch.setenv("MY_SERVICE_PASSWORD", "hunter2hunter2")
     ws = Workspace(tmp_path, approver=lambda *a: True)
     out = ws.run_command("env; echo done")

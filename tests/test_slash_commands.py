@@ -8,10 +8,10 @@ import json
 
 import pytest
 
-import localforge.serve as serve_module
-from localforge import memory, trust
-from localforge.orchestrator import Conversation
-from localforge.serve import StdioServer
+import wednesday.serve as serve_module
+from wednesday import memory, trust
+from wednesday.orchestrator import Conversation
+from wednesday.serve import StdioServer
 
 
 def _server(tmp_path):
@@ -147,15 +147,15 @@ def test_trimmed_commands_are_off_the_menu_and_help_but_still_answer():
     for cmd in StdioServer.HIDDEN_COMMANDS:
         assert cmd not in menu and cmd not in helped
     assert len(menu) <= 21  # 17, plus /pull and /branch (git from the app), /godmode and /btw
-    source = (Path(__file__).parents[1] / "src/localforge/serve.py").read_text()
+    source = (Path(__file__).parents[1] / "src/wednesday/serve.py").read_text()
     for cmd in StdioServer.HIDDEN_COMMANDS:  # each still has its handler, so typing it isn't an error
         assert f'"{cmd}"' in source.split("HIDDEN_COMMANDS")[0]
 
 
 def test_catalog_says_what_each_model_is_for_can_plan_fits_and_is_used_for(monkeypatch):
-    import localforge.serve as sv
-    from localforge import config, delegate_target
-    from localforge.hardware import GPU, HardwareProfile
+    import wednesday.serve as sv
+    from wednesday import config, delegate_target
+    from wednesday.hardware import GPU, HardwareProfile
     hw = HardwareProfile(os="Darwin", arch="arm64", cpu_cores=10, ram_gb=16, free_disk_gb=80,
                          gpus=[GPU(name="Apple M4", vram_gb=12, backend="metal")], memory_bandwidth_gbps=120)
     monkeypatch.setattr(sv, "detect_hardware", lambda: hw)
@@ -172,7 +172,7 @@ def test_catalog_says_what_each_model_is_for_can_plan_fits_and_is_used_for(monke
 
 
 def test_catalog_still_works_when_ollama_isnt_running(monkeypatch):
-    import localforge.serve as sv
+    import wednesday.serve as sv
 
     def down(self):
         raise ConnectionError("ollama down")

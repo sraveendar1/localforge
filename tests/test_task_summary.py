@@ -10,13 +10,13 @@ import pytest
 from rich.console import Console
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
-import localforge.orchestrator as orch
-from localforge import task_summary as ts
-from localforge import trust
-from localforge.hardware import HardwareProfile
-from localforge.serve import StdioServer
-from localforge.theme import get_theme
+import wednesday.cli as cli_module
+import wednesday.orchestrator as orch
+from wednesday import task_summary as ts
+from wednesday import trust
+from wednesday.hardware import HardwareProfile
+from wednesday.serve import StdioServer
+from wednesday.theme import get_theme
 
 runner = CliRunner()
 

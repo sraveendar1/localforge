@@ -13,7 +13,7 @@ export function upgradeAvailable(u?: UpgradeState): boolean {
 
 // Online research runs by itself when the dialog opens and the catalog has nothing better, at most once
 // a day (it uses the planning model, so it isn't free and can be slow with a local planner).
-const RESEARCH_KEY = "localforge.lastAutoResearch";
+const RESEARCH_KEY = "wednesday.lastAutoResearch";
 const RESEARCH_EVERY_MS = 24 * 60 * 60 * 1000;
 function researchedRecently(): boolean {
   try { return Date.now() - Number(localStorage.getItem(RESEARCH_KEY) || 0) < RESEARCH_EVERY_MS; } catch { return false; }
@@ -60,7 +60,7 @@ export function UpgradesDialog({ upgrade, pulls, connected, onUpgrade, onClose, 
         </div>
         <p className="mb-3 mt-1 text-mx-mid">Is there a better open-weight model for this machine? Check the catalog, research newer models online, or remove models you don't need.</p>
         {autoWaiting && !research?.running && (
-          <p className="mb-2 text-[11px] text-mx-amber" data-testid="research-waiting">LocalForge's list has nothing better. It will look online for newer models as soon as the current task finishes (your planning model does the searching).</p>
+          <p className="mb-2 text-[11px] text-mx-amber" data-testid="research-waiting">Wednesday's list has nothing better. It will look online for newer models as soon as the current task finishes (your planning model does the searching).</p>
         )}
         {research?.running && (
           <p className="mb-2 text-[11px] text-mx-muted" data-testid="research-auto-note">Looking online for newer models… Your planning model does the searching, so with a free local planner this can take a few minutes. You can close this; the results will be here when you come back.</p>

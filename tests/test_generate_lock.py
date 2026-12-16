@@ -21,9 +21,9 @@ import threading
 
 import httpx
 
-from localforge import local_transport
-from localforge.backends import ollama
-from localforge.backends.ollama import OllamaBackend
+from wednesday import local_transport
+from wednesday.backends import ollama
+from wednesday.backends.ollama import OllamaBackend
 
 
 def _blocking_handler(entered: threading.Event, release: threading.Event):

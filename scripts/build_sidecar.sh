@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Builds a standalone localforge binary (via PyInstaller) and places it in
+# Builds a standalone wednesday binary (via PyInstaller) and places it in
 # desktop/src-tauri/binaries/ under the name Tauri's "sidecar" mechanism
 # expects: <name>-<rust-target-triple>[.exe]. This is what lets the desktop
 # app run with no separate CLI install, no Python, and no terminal --
 # tauri.conf.json's `bundle.externalBin` bundles whatever's in that folder
 # straight into the packaged app, and desktop/src-tauri/src/lib.rs spawns it
 # by name via the shell plugin's sidecar() API instead of assuming
-# `localforge` is on the end user's PATH.
+# `wednesday` is on the end user's PATH.
 #
 # Must be run on each OS you intend to ship for -- PyInstaller does not
 # cross-compile. Run this before `npm run tauri build` in desktop/.
@@ -28,22 +28,22 @@ case "$TARGET_TRIPLE" in
   *windows*) EXT=".exe" ;;
 esac
 
-echo "Building the localforge sidecar for $TARGET_TRIPLE ..."
+echo "Building the wednesday sidecar for $TARGET_TRIPLE ..."
 
-uv run --with pyinstaller pyinstaller --onefile --noconfirm --name localforge \
-  --add-data "src/localforge/catalog_data.yaml:localforge" \
+uv run --with pyinstaller pyinstaller --onefile --noconfirm --name wednesday \
+  --add-data "src/wednesday/catalog_data.yaml:wednesday" \
   --collect-data litellm \
   --collect-data certifi \
   --collect-all tiktoken \
   --hidden-import tiktoken_ext.openai_public \
   --collect-submodules tiktoken_ext \
-  --hidden-import localforge.backends.ollama \
+  --hidden-import wednesday.backends.ollama \
   --hidden-import truststore \
-  --hidden-import localforge.backends.comfyui \
+  --hidden-import wednesday.backends.comfyui \
   scripts/pyinstaller_entry.py
 
-DEST="$OUT_DIR/localforge-$TARGET_TRIPLE$EXT"
-cp "dist/localforge$EXT" "$DEST"
+DEST="$OUT_DIR/wednesday-$TARGET_TRIPLE$EXT"
+cp "dist/wednesday$EXT" "$DEST"
 chmod +x "$DEST"
 
 echo "Sidecar ready: $DEST ($(du -h "$DEST" | cut -f1))"

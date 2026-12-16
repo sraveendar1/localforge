@@ -1,4 +1,4 @@
-from localforge.hardware import detect_hardware
+from wednesday.hardware import detect_hardware
 
 
 def test_detect_hardware_returns_sane_values():

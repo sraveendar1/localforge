@@ -5,7 +5,7 @@ Cover the front-end-agnostic trust decision API shared by the terminal prompt an
 from pathlib import Path
 from unittest.mock import MagicMock
 import pytest
-from localforge import trust
+from wednesday import trust
 
 
 @pytest.fixture(autouse=True)

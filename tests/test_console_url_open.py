@@ -3,8 +3,8 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
-from localforge.hardware import HardwareProfile
+import wednesday.cli as cli_module
+from wednesday.hardware import HardwareProfile
 
 
 class StubOllama:
@@ -20,7 +20,7 @@ class StubOllama:
 
 @pytest.fixture
 def isolated_setup_env(tmp_path, monkeypatch):
-    monkeypatch.setenv("LOCALFORGE_CONFIG_DIR", str(tmp_path / "config"))
+    monkeypatch.setenv("WEDNESDAY_CONFIG_DIR", str(tmp_path / "config"))
     cli_module.config.CONFIG_DIR = tmp_path / "config"
     cli_module.config.CONFIG_FILE = cli_module.config.CONFIG_DIR / "config.env"
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
@@ -61,7 +61,7 @@ def test_setup_opens_the_right_console_url_when_no_key_is_present(isolated_setup
 
 
 def test_setup_does_not_open_browser_when_key_already_present(tmp_path, monkeypatch):
-    monkeypatch.setenv("LOCALFORGE_CONFIG_DIR", str(tmp_path / "config"))
+    monkeypatch.setenv("WEDNESDAY_CONFIG_DIR", str(tmp_path / "config"))
     cli_module.config.CONFIG_DIR = tmp_path / "config"
     cli_module.config.CONFIG_FILE = cli_module.config.CONFIG_DIR / "config.env"
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-already-set")

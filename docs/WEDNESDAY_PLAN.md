@@ -44,7 +44,7 @@ the planner can call, like the file tools today.
 - App name, window title, icon text, `wednesday` command (`localforge` kept as an alias for a while).
 - Settings `~/.config/localforge` → `~/.config/wednesday`, project folder `.localforge/` →
   `.wednesday/`, both moved automatically on first start (the old folder is read if the new one is
-  missing). Environment variables `WEDNESDAY_*`, with `LOCALFORGE_*` still read.
+  missing). Environment variables `WEDNESDAY_*`, with `WEDNESDAY_*` still read.
 - The Python package can stay `localforge` internally at first (renaming every import is churn with no
   user-visible benefit); the bundle id changes only with a migration path for macOS permissions.
 

@@ -30,7 +30,7 @@ def _fixed_local_orchestrator_menu(request, monkeypatch):
     so give them a fixed list instead of whatever this machine has -- except
     tests marked `real_local_menu`, which test that function itself.
     """
-    from localforge import local_transport
+    from wednesday import local_transport
 
     if request.node.get_closest_marker("real_local_menu"):
         return
@@ -45,8 +45,8 @@ def _roomy_machine_for_model_fit(request, monkeypatch):
     get a big machine with nothing on disk to look up, instead of whatever the
     developer's laptop or CI happens to be -- except tests marked
     `real_model_fit`, which test the check against hardware they build."""
-    import localforge.model_fit as model_fit
-    from localforge.hardware import HardwareProfile
+    import wednesday.model_fit as model_fit
+    from wednesday.hardware import HardwareProfile
 
     if request.node.get_closest_marker("real_model_fit"):
         return
@@ -59,7 +59,7 @@ def _roomy_machine_for_model_fit(request, monkeypatch):
 def _no_active_project():
     """The project whose models file applies is module state (project_models.py);
     don't let one test's project leak into the next."""
-    import localforge.project_models as project_models
+    import wednesday.project_models as project_models
 
     project_models.deactivate()
     project_models.last_replacements = []
@@ -74,12 +74,12 @@ def _isolated_config_dir(monkeypatch, tmp_path_factory):
     that doesn't isolate reads the developer's real ~/.config/localforge, and
     tests that reassign config.CONFIG_FILE leaked it into later tests.
     """
-    from localforge import config
+    from wednesday import config
 
-    cfg = tmp_path_factory.mktemp("localforge-config")
+    cfg = tmp_path_factory.mktemp("wednesday-config")
     monkeypatch.setattr(config, "CONFIG_DIR", cfg)
     monkeypatch.setattr(config, "CONFIG_FILE", cfg / "config.env")
-    monkeypatch.setenv("LOCALFORGE_CONFIG_DIR", str(cfg))
+    monkeypatch.setenv("WEDNESDAY_CONFIG_DIR", str(cfg))
 
 
 @pytest.fixture(autouse=True)
@@ -87,7 +87,7 @@ def _fresh_session(monkeypatch):
     """The interactive session's state (conversation, approvals, usage) is
     module-level in cli.py because the REPL runs commands in-process. Give
     every test a fresh one so nothing carries over."""
-    import localforge.cli as cli_module
+    import wednesday.cli as cli_module
 
     session = cli_module._SessionState()
     monkeypatch.setattr(cli_module, "_session", session)
@@ -99,7 +99,7 @@ def _fresh_session(monkeypatch):
 @pytest.fixture(autouse=True)
 def _own_cwd(monkeypatch, tmp_path_factory):
     """Run every test from a folder of its own. A command run with the repo as
-    the working directory writes that project's `.localforge/` (usage history,
+    the working directory writes that project's `.wednesday/` (usage history,
     the saved models) into the real checkout, and one test's saved models then
     applied to the next."""
     monkeypatch.chdir(tmp_path_factory.mktemp("project"))
@@ -114,7 +114,7 @@ def _trusted_cwd(request, _isolated_config_dir, _own_cwd):
         return
     from pathlib import Path
 
-    from localforge import trust
+    from wednesday import trust
 
     trust.trust(Path.cwd())
 
@@ -123,7 +123,7 @@ def _trusted_cwd(request, _isolated_config_dir, _own_cwd):
 def _scratch_in_tmp(monkeypatch, tmp_path_factory):
     """Scratchpads made during tests live under pytest's temp dir, not the
     real system temp folder."""
-    from localforge import scratchpad
+    from wednesday import scratchpad
 
     base = tmp_path_factory.mktemp("scratch-base")
     monkeypatch.setattr(scratchpad, "base_dir", lambda: base)
@@ -134,7 +134,7 @@ def _no_real_gemini_lookup(monkeypatch):
     """With a real GEMINI_API_KEY in the developer's shell, /model and setup
     would ask Google for its model list mid-test. Tests that exercise that
     lookup patch httpx themselves."""
-    from localforge import cli
+    from wednesday import cli
 
     cli._gemini_cache.clear()
     monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
@@ -143,8 +143,8 @@ def _no_real_gemini_lookup(monkeypatch):
 @pytest.fixture(autouse=True)
 def _fresh_local_windows():
     """local_transport caches each orchestrator model's window per process;
-    a test that changes LOCALFORGE_LOCAL_CONTEXT must not see another's."""
-    from localforge import local_transport
+    a test that changes WEDNESDAY_LOCAL_CONTEXT must not see another's."""
+    from wednesday import local_transport
 
     local_transport._windows.clear()
 
@@ -152,7 +152,7 @@ def _fresh_local_windows():
 @pytest.fixture(autouse=True)
 def _fresh_trained_windows():
     """OllamaBackend caches each model's trained context length per process."""
-    from localforge.backends import ollama
+    from wednesday.backends import ollama
 
     ollama._trained_context.clear()
     ollama._sticky_ctx.clear()
@@ -165,8 +165,8 @@ def _no_real_ollama(monkeypatch, tmp_path_factory):
     on a Mac). Tests that need Ollama use their own stand-in server or a mocked client."""
     import shutil as _shutil
 
-    from localforge import local_transport, ollama_install
-    from localforge.backends import BACKENDS, ollama
+    from wednesday import local_transport, ollama_install
+    from wednesday.backends import BACKENDS, ollama
 
     closed = "http://127.0.0.1:9"  # nothing listens on the discard port: refused at once
     monkeypatch.setattr(ollama, "OLLAMA_BASE_URL", closed)
@@ -191,7 +191,7 @@ def _no_surprise_model_calls(request, monkeypatch):
     """decide.py and general_answer.py call a local model when one is around. In tests a stand-in
     Ollama server may be (from another test); a stray call there eats its scripted replies or holds the
     shared model lock. Tests that exercise them opt in with a marker (or patch them directly)."""
-    from localforge import decide, general_answer
+    from wednesday import decide, general_answer
 
     if not request.node.get_closest_marker("decision_model"):
         monkeypatch.setattr(decide, "model_name", lambda *a, **k: None)

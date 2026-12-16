@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <!-- The bundled localforge backend is a PyInstaller binary: it unpacks Python and its
+  <!-- The bundled Wednesday backend is a PyInstaller binary: it unpacks Python and its
        libraries at launch and loads them into itself. Under the hardened runtime that is
        refused ("mapping process and mapped file have different Team IDs") unless these are
        set. Only matters if the hardened runtime is ever turned back on (notarized builds). -->

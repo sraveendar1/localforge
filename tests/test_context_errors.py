@@ -15,17 +15,17 @@ from unittest.mock import MagicMock, patch
 import httpx
 import pytest
 
-from localforge import local_transport, tools
-from localforge.backends import ollama
-from localforge.backends.ollama import (
+from wednesday import local_transport, tools
+from wednesday.backends import ollama
+from wednesday.backends.ollama import (
     LocalModelOutOfMemory,
     LocalPromptTooLarge,
     OllamaBackend,
 )
-from localforge.catalog import ModelEntry
-from localforge.hardware import HardwareProfile
-from localforge.tools import Dispatcher
-from localforge.workspace import Workspace
+from wednesday.catalog import ModelEntry
+from wednesday.hardware import HardwareProfile
+from wednesday.tools import Dispatcher
+from wednesday.workspace import Workspace
 
 OOM = "model requires more system memory (12.4 GiB) than is available (7.9 GiB)"
 
@@ -131,7 +131,7 @@ def test_prompts_are_sized_to_the_trained_window(tmp_path):
     (tmp_path / "big.py").write_text("y = 1\n" * 10_000)  # 60k chars
     stub = Stub(trained=8192)
     d = Dispatcher(_hw(), catalog=CODER, workspace=Workspace(tmp_path))
-    with patch.dict("localforge.tools.BACKENDS", {"stub": stub}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": stub}):
         out = d.dispatch("delegate_coding_task", {"instructions": "summarize", "context_files": ["big.py"]})
         assert d.context_limit(CODER[0]) == 8192
     assert stub.calls[0][0] <= ollama.prompt_budget(8192)  # fits: nothing for Ollama to cut
@@ -141,7 +141,7 @@ def test_prompts_are_sized_to_the_trained_window(tmp_path):
 def test_out_of_memory_retries_with_half_the_window_and_says_so(tmp_path):
     stub = Stub(fail_above=16384)
     d = Dispatcher(_hw(), catalog=CODER, workspace=Workspace(tmp_path))
-    with patch.dict("localforge.tools.BACKENDS", {"stub": stub}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": stub}):
         out = d.dispatch("delegate_coding_task", {"instructions": "write it"})
     assert [limit for _, limit in stub.calls] == [32768, 16384]
     assert "ran with a 16,384-token context window because memory was short" in out and "12.4 GiB" in out
@@ -152,13 +152,13 @@ def test_the_smaller_window_is_forgotten_after_a_while(tmp_path, monkeypatch):
     tools._shrunk_windows["coder"] = (16384, 0.0)
     monkeypatch.setattr(tools.time, "monotonic", lambda: tools.SHRUNK_WINDOW_SECONDS + 1)
     d = Dispatcher(_hw(), catalog=CODER)
-    with patch.dict("localforge.tools.BACKENDS", {"stub": Stub()}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": Stub()}):
         assert d.context_limit(CODER[0]) != 16384  # ...but not forever: memory may have freed up
 
 
 def test_when_memory_stays_short_the_orchestrator_gets_ollamas_reason(tmp_path):
     """End to end: the orchestrator's next message carries the failure."""
-    import localforge.orchestrator as orch
+    import wednesday.orchestrator as orch
 
     stub = Stub(always_fail=True)
     seen = []
@@ -182,8 +182,8 @@ def test_when_memory_stays_short_the_orchestrator_gets_ollamas_reason(tmp_path):
         patch.object(orch, "completion", side_effect=completion),
         patch.object(orch, "_installed_models", return_value=None),
         patch.object(orch.litellm, "completion_cost", return_value=0.0),
-        patch("localforge.tools.load_catalog", return_value=CODER),
-        patch.dict("localforge.tools.BACKENDS", {"stub": stub}),
+        patch("wednesday.tools.load_catalog", return_value=CODER),
+        patch.dict("wednesday.tools.BACKENDS", {"stub": stub}),
     ):
         orch.run("task", "claude-opus-5", hardware=_hw(), workspace=Workspace(tmp_path))
     result = next(m for m in seen[1] if m.get("role") == "tool")["content"]

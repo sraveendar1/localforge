@@ -6,8 +6,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
-from localforge.backends.ollama import OllamaBackend
+import wednesday.cli as cli_module
+from wednesday.backends.ollama import OllamaBackend
 
 INSTALLED = [{"name": "qwen2.5-coder:14b", "size": 9_000_000_000, "modified_at": "2026-09-20T01:00:00Z"}]
 
@@ -62,7 +62,7 @@ def uninstall_env(tmp_path, monkeypatch):
     fake_ollama_dir.mkdir(parents=True)
     (fake_ollama_dir / "some-blob").write_text("data")
 
-    monkeypatch.setenv("LOCALFORGE_CONFIG_DIR", str(tmp_path / "config"))
+    monkeypatch.setenv("WEDNESDAY_CONFIG_DIR", str(tmp_path / "config"))
     cli_module.config.CONFIG_DIR = tmp_path / "config"
     cli_module.config.CONFIG_FILE = cli_module.config.CONFIG_DIR / "config.env"
     cli_module.config.save({"ANTHROPIC_API_KEY": "sk-fake"})
@@ -100,7 +100,7 @@ def test_uninstall_without_purge_ollama_keeps_ollama_data(uninstall_env):
     assert uninstall_env["fake_ollama_dir"].exists()  # but ~/.ollama is left alone
     assert not cli_module.config.CONFIG_FILE.exists()  # config is always removed
     # last subprocess.run call should be the self-uninstall, not a brew uninstall
-    assert uninstall_env["mock_run"].call_args_list[-1].args[0] == ["uv", "tool", "uninstall", "localforge"]
+    assert uninstall_env["mock_run"].call_args_list[-1].args[0] == ["uv", "tool", "uninstall", "wednesday"]
 
 
 def test_uninstall_with_purge_ollama_flag_removes_ollama_data(uninstall_env):

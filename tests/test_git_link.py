@@ -7,7 +7,7 @@ import types
 
 import pytest
 
-from localforge import connectors
+from wednesday import connectors
 
 
 def git(root, *args):
@@ -107,8 +107,8 @@ def test_pull_with_changes_on_both_sides_asks_then_merges_or_names_the_conflicts
 
 def test_the_app_links_and_pulls_and_says_what_happened(github, tmp_path):
     import io, json
-    from localforge import serve, trust
-    from localforge.orchestrator import Conversation
+    from wednesday import serve, trust
+    from wednesday.orchestrator import Conversation
 
     folder = tmp_path / "app"
     folder.mkdir()

@@ -69,10 +69,10 @@ export function ProviderCard({
             </button>
           ) : (
             <span className="text-mx-muted">
-              {({ claude: "To use your Claude subscription, LocalForge needs Claude Code (the claude command in Terminal). The Claude desktop app alone isn't enough.",
-                 codex: "To use your ChatGPT subscription, LocalForge needs the Codex CLI (the codex command in Terminal).",
-                 gemini: "To use your Google login, LocalForge needs the Gemini CLI (the gemini command in Terminal).",
-               } as Record<string, string>)[provider.cli.command] ?? `To use your subscription, LocalForge needs the ${provider.cli.command} command, which isn't installed.`}{" "}
+              {({ claude: "To use your Claude subscription, Wednesday needs Claude Code (the claude command in Terminal). The Claude desktop app alone isn't enough.",
+                 codex: "To use your ChatGPT subscription, Wednesday needs the Codex CLI (the codex command in Terminal).",
+                 gemini: "To use your Google login, Wednesday needs the Gemini CLI (the gemini command in Terminal).",
+               } as Record<string, string>)[provider.cli.command] ?? `To use your subscription, Wednesday needs the ${provider.cli.command} command, which isn't installed.`}{" "}
               {provider.cli.canInstall && onInstall ? "" : <><Link url={provider.cli.installHint}>How to install it</Link>. Then sign in from here. </>}Or paste an API key below instead.
               {provider.cli.canInstall && onInstall && (
                 installing ? (
@@ -149,7 +149,7 @@ export function ProviderCard({
   );
 }
 
-// First-run setup, so a new user never needs a terminal for `localforge setup`:
+// First-run setup, so a new user never needs a terminal for `wednesday setup`:
 // one model plans and reviews the work (the orchestrator), either through a
 // provider account (an API key, or the login of a CLI they already use) or a
 // local model. Shown while no orchestrator can run; the coding/docs/general
@@ -186,7 +186,7 @@ export function SetupScreen({
     <div className="mx-auto flex h-full max-w-xl flex-col gap-4 overflow-y-auto px-6 py-8" data-testid="setup-screen">
       <div>
         <div className="flex items-start justify-between gap-3">
-          <h1 className="text-lg font-semibold uppercase tracking-widest text-mx-bright glow">{mode === "manage" ? "Accounts & keys" : "Set up localforge"}</h1>
+          <h1 className="text-lg font-semibold uppercase tracking-widest text-mx-bright glow">{mode === "manage" ? "Accounts & keys" : "Set up Wednesday"}</h1>
           <button type="button" onClick={onSkip} aria-label="Close" title="Close" data-testid="setup-x"
             className="shrink-0 rounded-sm border border-mx-dim px-2 text-mx-mid hover:border-mx-mid hover:text-mx-bright">✕</button>
         </div>
@@ -198,7 +198,7 @@ export function SetupScreen({
           </p>
         ) : (
           <p className="mt-2 text-sm text-mx-mid">
-            localforge uses one model to plan and review your work. Choose how to sign in to it. The models that write the
+            Wednesday uses one model to plan and review your work. Choose how to sign in to it. The models that write the
             code run on this computer, are picked for you, and are downloaded (after asking you) the first time they're needed.
           </p>
         )}

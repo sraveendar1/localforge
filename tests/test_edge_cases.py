@@ -5,12 +5,12 @@ from unittest.mock import MagicMock, patch
 import pytest
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
-import localforge.orchestrator as orch_module
-from localforge.catalog import ModelEntry
-from localforge.hardware import HardwareProfile
-from localforge.orchestrator import OrchestrationError, RunStats
-from localforge.tools import build_tool_schemas
+import wednesday.cli as cli_module
+import wednesday.orchestrator as orch_module
+from wednesday.catalog import ModelEntry
+from wednesday.hardware import HardwareProfile
+from wednesday.orchestrator import OrchestrationError, RunStats
+from wednesday.tools import build_tool_schemas
 
 
 def _hw(ram_gb: float = 32, free_disk_gb: float = 100) -> HardwareProfile:

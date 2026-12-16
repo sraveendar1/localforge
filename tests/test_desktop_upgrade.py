@@ -6,15 +6,15 @@ import threading
 
 import pytest
 
-import localforge.serve as serve_module
-from localforge import model_fit, trust, upgrades
-from localforge.hardware import HardwareProfile
-from localforge.orchestrator import Conversation
-from localforge.serve import StdioServer
+import wednesday.serve as serve_module
+from wednesday import model_fit, trust, upgrades
+from wednesday.hardware import HardwareProfile
+from wednesday.orchestrator import Conversation
+from wednesday.serve import StdioServer
 
 
 def _hw():
-    from localforge.hardware import GPU
+    from wednesday.hardware import GPU
 
     return HardwareProfile(os="Darwin", arch="arm64", cpu_cores=12, ram_gb=48, free_disk_gb=200.0,
                            gpus=[GPU(name="Apple M", vram_gb=36, backend="metal")], memory_bandwidth_gbps=273)
@@ -153,7 +153,7 @@ def test_a_model_the_automatic_choice_uses_can_go_and_says_what_happens(tmp_path
 
 
 def test_a_model_chosen_for_a_role_is_kept_until_the_role_changes(tmp_path, fake, monkeypatch):
-    from localforge import delegate_target
+    from wednesday import delegate_target
     monkeypatch.setenv(delegate_target.TARGET_ENV_VARS["docs"], "ollama:qwen2.5-coder:7b")
     server, out = _server(tmp_path)
     server._delete_model("qwen2.5-coder:7b")
@@ -162,7 +162,7 @@ def test_a_model_chosen_for_a_role_is_kept_until_the_role_changes(tmp_path, fake
 
 
 def test_the_local_planner_and_decision_model_are_kept(tmp_path, fake, monkeypatch):
-    from localforge import config
+    from wednesday import config
     fake["installed"]["gemma3:12b"] = 8.1
     fake["installed"]["atla/selene-mini"] = 4.9
     monkeypatch.setenv(config.FRONTIER_MODEL_ENV_VAR, "ollama/gemma3:12b")
@@ -223,7 +223,7 @@ def test_after_an_upgrade_the_installed_list_is_refreshed_and_space_is_what_was_
 
 
 def test_ollama_delete_uses_the_current_field_and_treats_gone_as_removed(monkeypatch):
-    from localforge.backends import ollama as ol
+    from wednesday.backends import ollama as ol
     sent = []
 
     class Resp:

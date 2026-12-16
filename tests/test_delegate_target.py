@@ -1,6 +1,6 @@
 import pytest
 
-from localforge import delegate_target as dt
+from wednesday import delegate_target as dt
 
 
 def test_unset_and_explicit_auto_both_parse_to_auto():
@@ -36,8 +36,8 @@ def test_garbage_degrades_to_auto_instead_of_raising():
 
 
 def test_set_and_get_round_trip_through_config(monkeypatch, tmp_path):
-    monkeypatch.setattr("localforge.config.CONFIG_DIR", tmp_path)
-    monkeypatch.setattr("localforge.config.CONFIG_FILE", tmp_path / "config.env")
+    monkeypatch.setattr("wednesday.config.CONFIG_DIR", tmp_path)
+    monkeypatch.setattr("wednesday.config.CONFIG_FILE", tmp_path / "config.env")
     monkeypatch.delenv(dt.TARGET_ENV_VARS["coding"], raising=False)
 
     assert dt.get("coding") == dt.AUTO
@@ -51,8 +51,8 @@ def test_set_and_get_round_trip_through_config(monkeypatch, tmp_path):
 
 
 def test_get_all_covers_every_modality(monkeypatch, tmp_path):
-    monkeypatch.setattr("localforge.config.CONFIG_DIR", tmp_path)
-    monkeypatch.setattr("localforge.config.CONFIG_FILE", tmp_path / "config.env")
+    monkeypatch.setattr("wednesday.config.CONFIG_DIR", tmp_path)
+    monkeypatch.setattr("wednesday.config.CONFIG_FILE", tmp_path / "config.env")
     for modality in dt.MODALITIES:
         monkeypatch.delenv(dt.TARGET_ENV_VARS[modality], raising=False)
 
@@ -72,8 +72,8 @@ def test_apply_rejects_unknown_modality():
 
 
 def test_apply_auto_clears_a_pin(monkeypatch, tmp_path):
-    monkeypatch.setattr("localforge.config.CONFIG_DIR", tmp_path)
-    monkeypatch.setattr("localforge.config.CONFIG_FILE", tmp_path / "config.env")
+    monkeypatch.setattr("wednesday.config.CONFIG_DIR", tmp_path)
+    monkeypatch.setattr("wednesday.config.CONFIG_FILE", tmp_path / "config.env")
     dt.set_target("coding", dt.DelegateTarget(kind="ollama", model="x"))
     result = dt.apply("coding", "auto")
     assert result == dt.AUTO
@@ -86,9 +86,9 @@ def test_apply_rejects_a_local_model_not_in_the_catalog():
 
 
 def test_apply_pins_a_real_catalog_model(monkeypatch, tmp_path):
-    monkeypatch.setattr("localforge.config.CONFIG_DIR", tmp_path)
-    monkeypatch.setattr("localforge.config.CONFIG_FILE", tmp_path / "config.env")
-    from localforge.catalog import load_catalog
+    monkeypatch.setattr("wednesday.config.CONFIG_DIR", tmp_path)
+    monkeypatch.setattr("wednesday.config.CONFIG_FILE", tmp_path / "config.env")
+    from wednesday.catalog import load_catalog
 
     a_coding_model = next(m.name for m in load_catalog() if m.modality == "coding")
     result = dt.apply("coding", a_coding_model)
@@ -108,15 +108,15 @@ def test_apply_rejects_api_target_with_no_key(monkeypatch):
 
 
 def test_apply_accepts_api_target_with_a_key(monkeypatch, tmp_path):
-    monkeypatch.setattr("localforge.config.CONFIG_DIR", tmp_path)
-    monkeypatch.setattr("localforge.config.CONFIG_FILE", tmp_path / "config.env")
+    monkeypatch.setattr("wednesday.config.CONFIG_DIR", tmp_path)
+    monkeypatch.setattr("wednesday.config.CONFIG_FILE", tmp_path / "config.env")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
     result = dt.apply("coding", "api:anthropic:claude-haiku-4-5")
     assert result == dt.DelegateTarget(kind="api", provider="anthropic", model="claude-haiku-4-5")
 
 
 def test_apply_rejects_cli_target_when_unavailable(monkeypatch):
-    from localforge import cli_transport
+    from wednesday import cli_transport
 
     monkeypatch.setattr(cli_transport, "available", lambda provider: False)
     monkeypatch.setattr(cli_transport, "requirements_message", lambda provider: "install it")
@@ -125,10 +125,10 @@ def test_apply_rejects_cli_target_when_unavailable(monkeypatch):
 
 
 def test_apply_accepts_cli_target_when_available(monkeypatch, tmp_path):
-    from localforge import cli_transport
+    from wednesday import cli_transport
 
-    monkeypatch.setattr("localforge.config.CONFIG_DIR", tmp_path)
-    monkeypatch.setattr("localforge.config.CONFIG_FILE", tmp_path / "config.env")
+    monkeypatch.setattr("wednesday.config.CONFIG_DIR", tmp_path)
+    monkeypatch.setattr("wednesday.config.CONFIG_FILE", tmp_path / "config.env")
     monkeypatch.setattr(cli_transport, "available", lambda provider: True)
     result = dt.apply("docs", "cli:anthropic:claude-haiku-4-5")
     assert result == dt.DelegateTarget(kind="cli", provider="anthropic", model="claude-haiku-4-5")

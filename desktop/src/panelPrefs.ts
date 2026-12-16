@@ -1,7 +1,7 @@
 // Whether each side panel is open is a per-viewer convenience (like the recent
 // folders), so it lives in localStorage -- guarded, since storage can be blocked
 // or empty and the app has to work without it.
-const KEY = "localforge.panel.";
+const KEY = "wednesday.panel.";
 
 export function loadPanelOpen(name: "left" | "right", fallback: boolean): boolean {
   try {

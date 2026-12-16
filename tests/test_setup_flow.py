@@ -1,7 +1,7 @@
 """First-run setup inside the desktop app: what's set up and what isn't, saving
 an API key (checked with the provider first, never echoed back), using a
 provider's CLI login, choosing the orchestrator -- so a new user never has to
-open a terminal for `localforge setup`. Also the friendlier failure when a task
+open a terminal for `wednesday setup`. Also the friendlier failure when a task
 is sent with nothing set up, and Gemini's model choices.
 """
 import io
@@ -12,11 +12,11 @@ import time
 import httpx
 import pytest
 
-import localforge.cli as cli_module
-import localforge.serve as serve_module
-from localforge import config, project_models, provider_check, trust
-from localforge import delegate_target as dt
-from localforge.serve import StdioServer
+import wednesday.cli as cli_module
+import wednesday.serve as serve_module
+from wednesday import config, project_models, provider_check, trust
+from wednesday import delegate_target as dt
+from wednesday.serve import StdioServer
 
 KEY = "sk-ant-api03-" + "x" * 40
 GKEY = "AIza" + "y" * 35
@@ -28,11 +28,11 @@ def bare_machine(monkeypatch):
     for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(serve_module.cli_transport, "available", lambda p: False)
-    monkeypatch.setattr("localforge.cli_transport.available", lambda p: False)
+    monkeypatch.setattr("wednesday.cli_transport.available", lambda p: False)
     monkeypatch.setattr(serve_module.OllamaBackend, "is_running", lambda self: False)
     monkeypatch.setattr(serve_module.OllamaBackend, "list_installed", lambda self: [])
     monkeypatch.setattr(serve_module.shutil, "which", lambda name: None)
-    monkeypatch.setattr("localforge.ollama_install.installed", lambda: False)
+    monkeypatch.setattr("wednesday.ollama_install.installed", lambda: False)
 
 
 def _server(tmp_path, model="claude-opus-5", cli_provider=None, run_fn=None):
@@ -40,7 +40,7 @@ def _server(tmp_path, model="claude-opus-5", cli_provider=None, run_fn=None):
     (tmp_path / "scratch").mkdir(exist_ok=True)
     trust.trust(tmp_path)
     server = StdioServer(tmp_path, model, cli_provider, out=out, run_fn=run_fn or (lambda *a, **k: None),
-                         scratch_root=tmp_path / "scratch", conversation=__import__("localforge.orchestrator", fromlist=["x"]).Conversation())
+                         scratch_root=tmp_path / "scratch", conversation=__import__("wednesday.orchestrator", fromlist=["x"]).Conversation())
     return server, out
 
 
@@ -135,7 +135,7 @@ def test_a_good_key_is_saved_privately_and_chosen_as_the_orchestrator(tmp_path, 
     res = _last(out, "setup_result")
     assert res["ok"] is True and "Saved your Anthropic (Claude) key" in res["message"]
     saved = config.CONFIG_FILE.read_text()
-    assert f"ANTHROPIC_API_KEY={KEY}" in saved and "LOCALFORGE_AUTH_METHOD=api_key" in saved and "LOCALFORGE_FRONTIER_PROVIDER=anthropic" in saved
+    assert f"ANTHROPIC_API_KEY={KEY}" in saved and "WEDNESDAY_AUTH_METHOD=api_key" in saved and "WEDNESDAY_FRONTIER_PROVIDER=anthropic" in saved
     assert oct(config.CONFIG_FILE.stat().st_mode & 0o777) == "0o600"
     assert server.frontier_model == config.FRONTIER_MODEL_CHOICES["anthropic"][0] and server.cli_provider is None
     assert _last(out, "setup_status")["needs_setup"] is False
@@ -215,8 +215,8 @@ def test_the_message_handler_runs_it_off_the_reader_thread(tmp_path, monkeypatch
 def test_a_project_that_saved_its_own_models_gets_the_new_orchestrator_too(tmp_path, monkeypatch):
     """Otherwise its models file would put the old, unusable one straight back."""
     _accepts(monkeypatch)
-    (tmp_path / ".localforge").mkdir()
-    (tmp_path / ".localforge" / "models.json").write_text(json.dumps({"orchestrator": {"model": "claude-haiku-4-5", "auth_method": "api_key", "provider": "anthropic"}}))
+    (tmp_path / ".wednesday").mkdir()
+    (tmp_path / ".wednesday" / "models.json").write_text(json.dumps({"orchestrator": {"model": "claude-haiku-4-5", "auth_method": "api_key", "provider": "anthropic"}}))
     server, out = _server(tmp_path)
     assert server.frontier_model == "claude-haiku-4-5"
     monkeypatch.setattr(serve_module, "_orchestrator_readiness", lambda m, c: (False, "x") if m == "claude-haiku-4-5" else (True, ""))
@@ -235,7 +235,7 @@ def test_a_login_that_answers_is_chosen(tmp_path, monkeypatch):
     assert _last(out, "setup_result")["ok"] is True
     assert server.cli_provider == "anthropic" and server.frontier_model == config.FRONTIER_MODEL_CHOICES["anthropic"][0]
     saved = config.CONFIG_FILE.read_text()
-    assert "LOCALFORGE_AUTH_METHOD=cli_login" in saved and "LOCALFORGE_FRONTIER_PROVIDER=anthropic" in saved
+    assert "WEDNESDAY_AUTH_METHOD=cli_login" in saved and "WEDNESDAY_FRONTIER_PROVIDER=anthropic" in saved
     assert _last(out, "setup_status")["needs_setup"] is False
 
 
@@ -273,7 +273,7 @@ def test_choosing_a_downloaded_local_model(tmp_path, monkeypatch):
     server, out = _server(tmp_path)
     server._choose_orchestrator("ollama/gemma3:4b")
     assert _last(out, "setup_result")["ok"] is True and server.frontier_model == "ollama/gemma3:4b" and server.cli_provider is None
-    assert "LOCALFORGE_AUTH_METHOD=local" in config.CONFIG_FILE.read_text()
+    assert "WEDNESDAY_AUTH_METHOD=local" in config.CONFIG_FILE.read_text()
 
 
 def test_choosing_something_that_isnt_available_is_refused(tmp_path):
@@ -467,7 +467,7 @@ def test_every_curated_gemini_image_model_is_one_litellm_knows():
 
 
 def test_a_key_that_is_set_but_rejected_says_so(monkeypatch):
-    from localforge import serve
+    from wednesday import serve
 
     class AuthenticationError(Exception):
         pass

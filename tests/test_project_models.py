@@ -1,4 +1,4 @@
-"""Each project keeps its own models in `.localforge/models.json`: opening a
+"""Each project keeps its own models in `.wednesday/models.json`: opening a
 folder uses them, changing a model there updates that file (and only that
 one), and a folder that has none uses your defaults.
 
@@ -14,10 +14,10 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
-from localforge import config, memory, project_models, trust
-from localforge import delegate_target as dt
-from localforge.serve import StdioServer
+import wednesday.cli as cli_module
+from wednesday import config, memory, project_models, trust
+from wednesday import delegate_target as dt
+from wednesday.serve import StdioServer
 
 runner = CliRunner()
 
@@ -30,7 +30,7 @@ def _folder(tmp_path, name="proj"):
 
 
 def _write(folder, data):
-    d = folder / ".localforge"
+    d = folder / ".wednesday"
     d.mkdir(exist_ok=True)
     (d / "models.json").write_text(json.dumps(data))
 
@@ -53,13 +53,13 @@ def test_the_first_change_writes_the_whole_set_into_the_project(tmp_path, monkey
     monkeypatch.setenv(config.FRONTIER_PROVIDER_ENV_VAR, "anthropic")
     project_models.activate(folder)
     dt.apply("coding", "qwen2.5-coder:7b")
-    saved = json.loads((folder / ".localforge" / "models.json").read_text())
+    saved = json.loads((folder / ".wednesday" / "models.json").read_text())
     assert saved["orchestrator"] == {"model": "claude-opus-5", "auth_method": "api_key", "provider": "anthropic"}
     assert saved["delegates"] == {
         "coding": "ollama:qwen2.5-coder:7b", "docs": "auto", "general": "auto", "image": "auto", "video": "auto",
     }
     assert project_models.source() == "project"
-    assert (folder / ".localforge" / ".gitignore").exists()  # git ignores it by itself, like the rest of .localforge
+    assert (folder / ".wednesday" / ".gitignore").exists()  # git ignores it by itself, like the rest of .wednesday
 
 
 def test_a_change_updates_the_file_and_leaves_the_global_defaults_alone(tmp_path, monkeypatch):
@@ -68,7 +68,7 @@ def test_a_change_updates_the_file_and_leaves_the_global_defaults_alone(tmp_path
     dt.apply("coding", "qwen2.5-coder:7b")
     dt.apply("docs", "llama3.1:8b")
     dt.apply("coding", "auto")
-    saved = json.loads((folder / ".localforge" / "models.json").read_text())
+    saved = json.loads((folder / ".wednesday" / "models.json").read_text())
     assert saved["delegates"]["coding"] == "auto" and saved["delegates"]["docs"] == "ollama:llama3.1:8b"
     assert not config.CONFIG_FILE.exists() or "TARGET" not in config.CONFIG_FILE.read_text()
 
@@ -79,7 +79,7 @@ def test_reopening_the_folder_brings_its_models_back(tmp_path, monkeypatch):
     dt.apply("coding", "qwen2.5-coder:7b")
     # a new process: environment gone, only the file remains
     for name in list(os.environ):
-        if name.startswith("LOCALFORGE_"):
+        if name.startswith("WEDNESDAY_"):
             os.environ.pop(name)  # (not monkeypatch.delenv: its undo would put back a value the code wrote)
     assert dt.get("coding") == dt.AUTO
     project_models.deactivate()
@@ -91,12 +91,12 @@ def test_two_projects_do_not_share_models(tmp_path, monkeypatch):
     a, b = _folder(tmp_path, "a"), _folder(tmp_path, "b")
     project_models.activate(a)
     dt.apply("coding", "qwen2.5-coder:7b")
-    os.environ.pop("LOCALFORGE_CODING_TARGET", None)
+    os.environ.pop("WEDNESDAY_CODING_TARGET", None)
     project_models.deactivate()
     project_models.activate(b)
     assert dt.get("coding") == dt.AUTO
     dt.apply("docs", "llama3.1:8b")
-    assert json.loads((a / ".localforge" / "models.json").read_text())["delegates"]["docs"] == "auto"
+    assert json.loads((a / ".wednesday" / "models.json").read_text())["delegates"]["docs"] == "auto"
 
 
 def test_the_project_file_beats_the_global_default(tmp_path, monkeypatch):
@@ -109,8 +109,8 @@ def test_the_project_file_beats_the_global_default(tmp_path, monkeypatch):
 
 def test_a_bad_file_is_ignored_not_fatal(tmp_path, monkeypatch):
     folder = _folder(tmp_path)
-    (folder / ".localforge").mkdir()
-    (folder / ".localforge" / "models.json").write_text("{not json")
+    (folder / ".wednesday").mkdir()
+    (folder / ".wednesday" / "models.json").write_text("{not json")
     assert project_models.activate(folder) is False
     _write(folder, {"orchestrator": "nonsense", "delegates": {"coding": 5, "docs": "garbage", "nope": "auto"}})
     project_models.activate(folder)
@@ -120,15 +120,15 @@ def test_a_bad_file_is_ignored_not_fatal(tmp_path, monkeypatch):
 def test_without_an_active_project_a_change_is_a_global_default(tmp_path):
     project_models.deactivate()
     dt.apply("coding", "qwen2.5-coder:7b")
-    assert "LOCALFORGE_CODING_TARGET=ollama:qwen2.5-coder:7b" in config.CONFIG_FILE.read_text()
+    assert "WEDNESDAY_CODING_TARGET=ollama:qwen2.5-coder:7b" in config.CONFIG_FILE.read_text()
 
 
 def test_setup_sets_global_defaults_even_inside_a_project(tmp_path):
     folder = _folder(tmp_path)
     project_models.activate(folder)
     dt.apply("coding", "qwen2.5-coder:7b", scope="global")
-    assert "LOCALFORGE_CODING_TARGET=ollama:qwen2.5-coder:7b" in config.CONFIG_FILE.read_text()
-    assert not (folder / ".localforge" / "models.json").exists()
+    assert "WEDNESDAY_CODING_TARGET=ollama:qwen2.5-coder:7b" in config.CONFIG_FILE.read_text()
+    assert not (folder / ".wednesday" / "models.json").exists()
 
 
 # --- the terminal -----------------------------------------------------------------
@@ -143,8 +143,8 @@ def test_cli_advanced_model_change_is_saved_for_the_folder_and_says_so(tmp_path,
     first = runner.invoke(cli_module.app, ["advanced-model"])
     assert "Using your defaults" in first.output
     ok = runner.invoke(cli_module.app, ["advanced-model", "coding", "qwen2.5-coder:7b"])
-    assert ok.exit_code == 0 and ".localforge/models.json" in ok.output
-    assert json.loads((folder / ".localforge" / "models.json").read_text())["delegates"]["coding"] == "ollama:qwen2.5-coder:7b"
+    assert ok.exit_code == 0 and ".wednesday/models.json" in ok.output
+    assert json.loads((folder / ".wednesday" / "models.json").read_text())["delegates"]["coding"] == "ollama:qwen2.5-coder:7b"
     again = runner.invoke(cli_module.app, ["advanced-model"])
     assert "Saved for this project" in again.output and "qwen2.5-coder:7b" in again.output
 
@@ -268,14 +268,14 @@ def test_desktop_delegate_change_updates_the_file_and_the_event_says_project(tmp
 
 def _models_file(root, data):
     import json
-    folder = root / ".localforge"
+    folder = root / ".wednesday"
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "models.json").write_text(json.dumps(data))
 
 
 def test_a_project_still_naming_a_replaced_model_switches_on_open(tmp_path, monkeypatch):
     import json
-    from localforge import delegate_target, project_models, upgrades
+    from wednesday import delegate_target, project_models, upgrades
     other = tmp_path / "other-project"
     _models_file(other, {"orchestrator": {"model": "ollama/gemma3:12b", "auth_method": "local", "provider": "local"},
                          "decision": "gemma3:12b",
@@ -286,14 +286,14 @@ def test_a_project_still_naming_a_replaced_model_switches_on_open(tmp_path, monk
     assert delegate_target.get("coding").model == "qwen2.5-coder:14b"
     assert os.environ[config.DECISION_MODEL_ENV_VAR] == "gemma3:27b"
     assert os.environ[config.FRONTIER_MODEL_ENV_VAR] == "ollama/gemma3:27b"
-    saved = json.loads((other / ".localforge" / "models.json").read_text())
+    saved = json.loads((other / ".wednesday" / "models.json").read_text())
     assert saved["delegates"]["coding"] == "ollama:qwen2.5-coder:14b" and saved["decision"] == "gemma3:27b"
     assert {(r, o, n) for r, o, n in project_models.last_replacements} == {
         ("coding", "qwen2.5-coder:7b", "qwen2.5-coder:14b"), ("decision", "gemma3:12b", "gemma3:27b"), ("planner", "gemma3:12b", "gemma3:27b")}
 
 
 def test_a_chain_of_replacements_resolves_to_the_newest(tmp_path):
-    from localforge import upgrades
+    from wednesday import upgrades
     upgrades.record_replacement("a:1b", "b:7b")
     upgrades.record_replacement("b:7b", "c:14b")
     assert upgrades.replacement_for("a:1b") == "c:14b" and upgrades.replacement_for("b:7b") == "c:14b"
@@ -303,16 +303,16 @@ def test_a_chain_of_replacements_resolves_to_the_newest(tmp_path):
 
 def test_a_project_on_automatic_models_is_left_alone(tmp_path):
     import json
-    from localforge import project_models, upgrades
+    from wednesday import project_models, upgrades
     _models_file(tmp_path, {"delegates": {"coding": "auto", "docs": "auto", "general": "auto", "image": "auto", "video": "auto"}})
-    before = (tmp_path / ".localforge" / "models.json").read_text()
+    before = (tmp_path / ".wednesday" / "models.json").read_text()
     upgrades.record_replacement("qwen2.5-coder:7b", "qwen2.5-coder:14b")
     project_models.activate(tmp_path)
-    assert project_models.last_replacements == [] and (tmp_path / ".localforge" / "models.json").read_text() == before
+    assert project_models.last_replacements == [] and (tmp_path / ".wednesday" / "models.json").read_text() == before
 
 
 def test_defaults_naming_a_replaced_model_are_updated_too(tmp_path, monkeypatch):
-    from localforge import delegate_target, project_models, upgrades
+    from wednesday import delegate_target, project_models, upgrades
     monkeypatch.setenv(delegate_target.TARGET_ENV_VARS["docs"], "ollama:llama3.1:8b")
     upgrades.record_replacement("llama3.1:8b", "mistral-nemo:12b")
     project_models.activate(tmp_path)  # no models.json here: the choice came from the defaults
@@ -323,9 +323,9 @@ def test_defaults_naming_a_replaced_model_are_updated_too(tmp_path, monkeypatch)
 def test_the_app_says_which_models_were_switched(tmp_path):
     import io
     import json as _json
-    from localforge import project_models, trust
-    from localforge.orchestrator import Conversation
-    from localforge.serve import StdioServer
+    from wednesday import project_models, trust
+    from wednesday.orchestrator import Conversation
+    from wednesday.serve import StdioServer
     project_models.last_replacements = [("coding", "qwen2.5-coder:7b", "qwen2.5-coder:14b")]
     out = io.StringIO()
     (tmp_path / "scratch").mkdir()

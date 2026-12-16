@@ -1,6 +1,6 @@
 """A usage limit pauses the task instead of killing it.
 
-Reported: "when localforge picks the paid model and the subscription or
+Reported: "when wednesday picks the paid model and the subscription or
 limit ends, it breaks" -- the task died and its work was lost. Now the
 limit is recognized (with the reset time the provider gives), the task
 waits and carries on from where it stopped, and /model switches the
@@ -14,19 +14,19 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-import localforge.cli as cli_module
-import localforge.orchestrator as orch
-from localforge import cli_transport, config
-from localforge.background import TaskRunner
-from localforge.cli_transport import UsageLimitError, looks_like_limit, parse_reset_time
-from localforge.hardware import HardwareProfile
+import wednesday.cli as cli_module
+import wednesday.orchestrator as orch
+from wednesday import cli_transport, config
+from wednesday.background import TaskRunner
+from wednesday.cli_transport import UsageLimitError, looks_like_limit, parse_reset_time
+from wednesday.hardware import HardwareProfile
 
 SPEND_LIMIT = (
     "You've hit your monthly spend limit · raise it at claude.ai/settings/usage "
     "· your session limit resets 11:10pm (Europe/Lisbon)"
 )
 # The real message Anthropic's CLI sends for a plan session limit (reported
-# live: localforge fell back to a generic error and handed control back
+# live: wednesday fell back to a generic error and handed control back
 # instead of waiting and resuming). Deliberately has no "spend limit"/"usage
 # limit" phrase anywhere in it, unlike SPEND_LIMIT above -- that fixture
 # already contained "spend limit" elsewhere in the string, so it matched
@@ -204,8 +204,8 @@ def test_giving_up_on_a_limit_still_saves_open_work_and_usage(tmp_path):
     and usage accounting (unlike OrchestrationError/TaskCancelled), so the
     next session never offered to resume and /usage silently lost that
     task's tokens."""
-    from localforge import memory
-    from localforge.workspace import Workspace
+    from wednesday import memory
+    from wednesday.workspace import Workspace
 
     calls = {"n": 0}
 
@@ -336,7 +336,7 @@ def test_stopping_while_paused_cancels_the_task():
 
 
 def test_model_is_allowed_while_paused_on_a_limit():
-    from localforge import repl
+    from wednesday import repl
 
     runner = MagicMock()
     runner.approval = None
@@ -356,7 +356,7 @@ def test_model_is_also_allowed_while_a_task_is_just_ordinarily_running():
     state a running task holds a live reference to (it's just an env var
     write), so there's no reason to make the user wait for the task to
     finish before it takes effect for the next one."""
-    from localforge import repl
+    from wednesday import repl
 
     runner = MagicMock()
     runner.approval = None

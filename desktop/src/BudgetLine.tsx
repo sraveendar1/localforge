@@ -3,7 +3,7 @@ import type { BudgetRow } from "./state";
 
 // This month's paid image spending and the monthly limit. A subscription doesn't
 // cover API use, so the limit is what keeps a paid image model from running past
-// what the user meant to spend (localforge refuses, before anything is billed).
+// what the user meant to spend (Wednesday refuses, before anything is billed).
 export function BudgetLine({ row, send }: { row: BudgetRow; send: (obj: object) => void }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState("");

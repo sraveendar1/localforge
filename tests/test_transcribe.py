@@ -2,7 +2,7 @@ import base64
 import sys
 import types
 
-from localforge import transcribe
+from wednesday import transcribe
 
 
 def b64(n=2000):
@@ -72,7 +72,7 @@ def test_local_whisper_is_preferred_and_the_temp_file_is_removed(monkeypatch):
 
 
 def test_the_server_answers_a_transcribe_request(monkeypatch):
-    from localforge import serve
+    from wednesday import serve
     monkeypatch.setattr(transcribe, "transcribe", lambda data, mime: ("hi", None))
     events = []
     server = serve.StdioServer.__new__(serve.StdioServer)

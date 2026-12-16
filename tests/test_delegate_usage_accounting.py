@@ -4,9 +4,9 @@ RunStats -> usage_store.Totals -> the /usage panel, mirroring how
 frontier_cost_usd/frontier_via_subscription already keep billed and
 subscription cost apart.
 """
-import localforge.cli as cli_module
-from localforge import usage_store
-from localforge.orchestrator import RunStats
+import wednesday.cli as cli_module
+from wednesday import usage_store
+from wednesday.orchestrator import RunStats
 
 
 def _stats(delegate_tokens=0, delegate_cost=0.0, delegate_notional=0.0):
@@ -42,7 +42,7 @@ def test_delegate_cost_line_handles_tokens_with_unknown_cost():
 
 def test_usage_store_totals_accumulate_delegate_fields(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    from localforge import trust
+    from wednesday import trust
 
     trust.trust(tmp_path)
     root = tmp_path.resolve()
@@ -57,7 +57,7 @@ def test_usage_store_totals_accumulate_delegate_fields(tmp_path, monkeypatch):
 
 def test_usage_store_totals_round_trip_delegate_fields_through_to_dict(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    from localforge import trust
+    from wednesday import trust
 
     trust.trust(tmp_path)
     root = tmp_path.resolve()
@@ -71,7 +71,7 @@ def test_usage_store_totals_round_trip_delegate_fields_through_to_dict(tmp_path,
 def test_stub_dispatcher_without_delegate_fields_does_not_break_stats_copy():
     """A hand-rolled Dispatcher stand-in from an older test file only ever
     had local_tokens_generated -- _copy_dispatch_stats must not crash."""
-    import localforge.orchestrator as orch
+    import wednesday.orchestrator as orch
 
     class OldStyleDispatcher:
         local_tokens_generated = 7

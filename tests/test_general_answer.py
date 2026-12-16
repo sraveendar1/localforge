@@ -4,13 +4,13 @@ from unittest.mock import patch
 
 import pytest
 
-import localforge.orchestrator as orch
+import wednesday.orchestrator as orch
 
 pytestmark = pytest.mark.general_answers
-from localforge import general_answer
-from localforge.backends import BACKENDS
-from localforge.catalog import ModelEntry
-from localforge.hardware import HardwareProfile
+from wednesday import general_answer
+from wednesday.backends import BACKENDS
+from wednesday.catalog import ModelEntry
+from wednesday.hardware import HardwareProfile
 
 GENERAL = ModelEntry(name="gemma3:12b", modality="general", runtime="ollama", min_vram_gb=0, min_ram_gb=0, disk_gb=8, quality_tier=2)
 
@@ -36,7 +36,7 @@ def _run(task, reply, installed={"gemma3:12b"}):
     with (
         patch.object(BACKENDS["ollama"], "generate", generate),
         patch.object(orch, "_installed_models", return_value=set(installed)),
-        patch("localforge.tools.Dispatcher.resolve", lambda self, m: GENERAL),
+        patch("wednesday.tools.Dispatcher.resolve", lambda self, m: GENERAL),
         patch.object(orch, "build_tool_schemas", return_value=[]),
         patch.object(orch, "_loop", lambda *a, **k: planner.append(1) or orch.RunResult(answer="from the planner", stats=a[-2])),
     ):
@@ -64,7 +64,7 @@ def test_a_request_for_a_change_or_no_installed_model_goes_straight_to_the_plann
 
 def _server(tmp_path):
     import io
-    from localforge.serve import StdioServer
+    from wednesday.serve import StdioServer
 
     out = io.StringIO()
     return StdioServer(tmp_path, "gpt-5", out=out, inp=io.StringIO(), scratch_root=tmp_path / "s"), out

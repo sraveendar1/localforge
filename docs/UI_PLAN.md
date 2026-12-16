@@ -1,7 +1,7 @@
-# localforge desktop app: UI plan
+# Wednesday desktop app: UI plan
 
 ## Goal
-A native desktop application, run locally, that gives localforge a Claude-like chat UI. It is a new front end over the existing Python core, not a rewrite. Decision (2026-09-22): native desktop app, not a browser web app.
+A native desktop application, run locally, that gives Wednesday a Claude-like chat UI. It is a new front end over the existing Python core, not a rewrite. Decision (2026-09-22): native desktop app, not a browser web app.
 
 ## Architecture
 - **Shell**: Tauri 2 (<https://tauri.app/>)
@@ -10,7 +10,7 @@ A native desktop application, run locally, that gives localforge a Claude-like c
 - **UI**: React + Vite + Tailwind inside the Tauri window
 - **Backend**:
   - App does NOT bundle Python
-  - Launches `localforge` CLI as a child process with `localforge serve --stdio`
+  - Launches `wednesday` CLI as a child process with `wednesday serve --stdio`
   - Exchanges JSON-lines messages over stdin/stdout
   - No network port, no auth token
 - **Process management**:
@@ -18,7 +18,7 @@ A native desktop application, run locally, that gives localforge a Claude-like c
   - Each owns its own `Conversation`, `Workspace` and scratchpad
   - Chats are saved to disk for sidebar reopening
 - **Repo layout**:
-  - Python `serve` command in `src/localforge/`
+  - Python `serve` command in `src/wednesday/`
   - Desktop app in a new top-level `desktop/` folder
 
 ## Python core seams used
@@ -30,7 +30,7 @@ A native desktop application, run locally, that gives localforge a Claude-like c
 - `Workspace(root, approver=...)`
   - Routes file writes, makes dir, moves, deletes, shell commands through approver callback
 
-## Bridge design (`localforge serve --stdio`)
+## Bridge design (`wednesday serve --stdio`)
 - **Worker thread**: Each turn runs `run()`; hook callbacks write JSON events to stdout
 - **Approval bridge**:
   - Approver emits an `approval_request` event (id, kind, title, detail such as a diff or command), then blocks on a `threading.Event` until the matching `approval_response` (approve/decline/always) arrives on stdin
@@ -91,12 +91,12 @@ A native desktop application, run locally, that gives localforge a Claude-like c
   - Hardware scan
 
 ## Phases
-1. **Backend**: `localforge serve --stdio` with protocol, plus pytest tests for bridge and approver
+1. **Backend**: `wednesday serve --stdio` with protocol, plus pytest tests for bridge and approver
 2. **Tauri MVP**: Folder picker, one chat, streaming text, tool cards, diff approval, Stop button
 3. Chats and persistence; multiple windows/projects
 4. Panels and top bar
 5. Settings screens and themes
-6. Packaging: Signed `.app`/.dmg, auto-update, first-run check for `localforge` and Ollama installations
+6. Packaging: Signed `.app`/.dmg, auto-update, first-run check for `wednesday` and Ollama installations
 
 ## Prerequisites
 - Tauri needs Rust (`rustup`) and Node.js on the developer machine

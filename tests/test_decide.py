@@ -2,8 +2,8 @@
 
 import pytest
 
-from localforge import approvals, config, decide
-from localforge.backends import BACKENDS
+from wednesday import approvals, config, decide
+from wednesday.backends import BACKENDS
 
 
 @pytest.fixture
@@ -43,7 +43,7 @@ def test_an_unsure_or_unreadable_answer_falls_back_to_the_safe_default(model, re
 
 @pytest.mark.decision_model
 def test_no_model_means_rules_then_default(monkeypatch):
-    monkeypatch.setattr("localforge.backends.ollama.resident_models", lambda: [])
+    monkeypatch.setattr("wednesday.backends.ollama.resident_models", lambda: [])
     assert decide.model_name(installed=set()) is None
     assert decide.decide("q", {"a": "", "b": ""}, default="b").source == "default"
 
@@ -57,7 +57,7 @@ def test_the_pinned_decision_model_is_used_when_installed_else_only_an_already_l
     assert decide.model_name(installed={"tev1:latest"}, resident=[]) is None  # never loads a model just to decide
 
 
-@pytest.mark.parametrize("cmd", ["git status", "cd localforge && git status && git branch -a && git remote -v",
+@pytest.mark.parametrize("cmd", ["git status", "cd wednesday && git status && git branch -a && git remote -v",
                                  "git log --oneline -5 | head", "ls -la 2>&1", "python3 --version",
                                  "git diff HEAD~1", "cat README.md | wc -l", "git remote show origin", "git branch"])
 def test_read_only_commands_run_without_asking(cmd):
@@ -71,7 +71,7 @@ def test_read_only_commands_run_without_asking(cmd):
                                  "python app.py", "git branch -D old", "ls $(whoami)", "cat a; rm b", "git pull",
                                  "uv run pytest -q", "npm test", "pytest", "env", "printenv", "echo $OPENAI_API_KEY",
                                  "cat ~/.config/localforge/config.env", "cat .env", "cat /etc/passwd", "cat ../other/x",
-                                 "ls ~/.ssh", "grep -r token .", "cat .localforge/session.md"])
+                                 "ls ~/.ssh", "grep -r token .", "cat .wednesday/session.md"])
 def test_anything_that_changes_something_is_still_asked(cmd):
     assert not approvals.read_only(cmd), cmd
     assert approvals.runs_without_asking(cmd)[0] is False
@@ -92,7 +92,7 @@ def test_an_unfamiliar_command_can_be_judged_read_only_only_by_a_pinned_model_an
 
 
 def test_godmode_approves_everything_for_the_session_only(tmp_path):
-    from localforge.serve import StdioServer
+    from wednesday.serve import StdioServer
     import io
 
     out = io.StringIO()
@@ -107,7 +107,7 @@ def test_godmode_approves_everything_for_the_session_only(tmp_path):
 
 
 def test_a_reply_to_a_plan_uses_rules_first_and_the_decision_model_only_when_unclear(model, monkeypatch):
-    from localforge.serve import plan_reply
+    from wednesday.serve import plan_reply
 
     monkeypatch.setattr(decide, "model_name", lambda *a, **k: "tev1")
     assert (plan_reply("go ahead").choice, plan_reply("go ahead").source) == ("approve", "rules")
@@ -120,7 +120,7 @@ def test_a_reply_to_a_plan_uses_rules_first_and_the_decision_model_only_when_unc
 
 
 def test_a_mid_task_message_that_might_mean_stop_or_later_is_read_by_the_decision_model(model, monkeypatch):
-    from localforge.serve import midrun_decision
+    from wednesday.serve import midrun_decision
 
     monkeypatch.setattr(decide, "model_name", lambda *a, **k: "tev1")
     assert midrun_decision("stop").choice == "stop" and midrun_decision("use tabs not spaces").choice == "note"
@@ -132,7 +132,7 @@ def test_a_mid_task_message_that_might_mean_stop_or_later_is_read_by_the_decisio
 
 def test_godmode_slash_command_in_the_app_says_so_and_clears_waiting_approvals(tmp_path):
     import io, json, threading
-    from localforge.serve import StdioServer
+    from wednesday.serve import StdioServer
 
     out = io.StringIO()
     server = StdioServer(tmp_path, "gpt-5", out=out, inp=io.StringIO(), scratch_root=tmp_path / "s")

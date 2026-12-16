@@ -24,7 +24,7 @@ struct AppState {
     pending: Mutex<HashMap<String, String>>,
 }
 
-/// Set from argv when the app is launched with a folder to open directly -- e.g. `localforge
+/// Set from argv when the app is launched with a folder to open directly -- e.g. `wednesday
 /// desktop`'s hand-off (see cli.py), which runs the app with the folder as its argument. Filtered to
 /// existing directories so an unrelated OS-injected argument can't be mistaken for one. It opens in
 /// the first window; folders from later launches arrive through the single-instance callback.
@@ -116,7 +116,7 @@ fn create_window(app: &AppHandle, state: &AppState, folder: Option<String>) -> R
         }
     }
     WebviewWindowBuilder::new(app, &label, WebviewUrl::App("index.html".into()))
-        .title("LocalForge Desktop")
+        .title("Wednesday")
         .inner_size(1100.0, 760.0)
         .min_inner_size(640.0, 480.0)
         // same as the first window: dropping an image onto the message box must reach the page
@@ -130,7 +130,7 @@ fn create_window(app: &AppHandle, state: &AppState, folder: Option<String>) -> R
 /// tell it someone tried to open it again. Returns "focused" or "opened".
 fn open_in_window(app: &AppHandle, state: &AppState, folder: &str) -> Result<String, String> {
     if let Some(label) = window_with(&open_folders(state), folder, None) {
-        let _ = app.emit_to(label.as_str(), "localforge-duplicate-open", folder.to_string());
+        let _ = app.emit_to(label.as_str(), "wednesday-duplicate-open", folder.to_string());
         focus(app, &label);
         return Ok("focused".to_string());
     }
@@ -138,12 +138,12 @@ fn open_in_window(app: &AppHandle, state: &AppState, folder: &str) -> Result<Str
     Ok("opened".to_string())
 }
 
-/// Resolves the backend the same way every launch: `LOCALFORGE_BIN` first
+/// Resolves the backend the same way every launch: `WEDNESDAY_BIN` first
 /// (a dev convenience -- point at a checkout's own venv without rebuilding
 /// the sidecar), then the bundled sidecar (the standalone binary
 /// `scripts/build_sidecar.sh` produces, embedded in the packaged app so an
 /// end user never needs Python or a separate CLI install), and finally a
-/// plain `localforge` on PATH as a last resort for a dev running `npm run
+/// plain `wednesday` on PATH as a last resort for a dev running `npm run
 /// tauri dev` without having built a sidecar at all. Sidecar resolution
 /// only fails when none was bundled for this platform/build, which is
 /// exactly the case the PATH fallback exists for.
@@ -153,7 +153,7 @@ fn open_in_window(app: &AppHandle, state: &AppState, folder: &str) -> Result<Str
 /// external drive) the app hasn't been granted can't even ask for its own directory, and Python
 /// libraries do that when they are imported ("PermissionError: [Errno 1] Operation not
 /// permitted" at rich/__init__.py, the backend never started). The project folder travels in
-/// LOCALFORGE_PROJECT_DIR and the backend moves into it once it is running.
+/// WEDNESDAY_PROJECT_DIR and the backend moves into it once it is running.
 fn safe_start_dir() -> String {
     for var in ["HOME", "USERPROFILE"] {
         if let Ok(dir) = std::env::var(var) {
@@ -173,35 +173,35 @@ fn spawn_backend(
     let shell = app.shell();
     let start_dir = safe_start_dir();
 
-    if let Ok(bin) = std::env::var("LOCALFORGE_BIN") {
+    if let Ok(bin) = std::env::var("WEDNESDAY_BIN") {
         let bin = bin.trim();
         if !bin.is_empty() {
             return shell
                 .command(bin)
                 .args(args)
                 .current_dir(&start_dir)
-                .env("LOCALFORGE_PROJECT_DIR", folder)
+                .env("WEDNESDAY_PROJECT_DIR", folder)
                 .spawn()
                 .map_err(|e| format!("could not start {bin}: {e}"));
         }
     }
 
-    match shell.sidecar("localforge") {
+    match shell.sidecar("wednesday") {
         Ok(cmd) => cmd
             .args(args)
             .current_dir(&start_dir)
-            .env("LOCALFORGE_PROJECT_DIR", folder)
+            .env("WEDNESDAY_PROJECT_DIR", folder)
             .spawn()
-            .map_err(|e| format!("could not start the bundled localforge sidecar: {e}")),
+            .map_err(|e| format!("could not start the bundled Wednesday sidecar: {e}")),
         Err(_) => shell
-            .command("localforge")
+            .command("wednesday")
             .args(args)
             .current_dir(&start_dir)
-            .env("LOCALFORGE_PROJECT_DIR", folder)
+            .env("WEDNESDAY_PROJECT_DIR", folder)
             .spawn()
             .map_err(|e| {
                 format!(
-                    "could not start localforge (no bundled sidecar for this build, and none found on PATH): {e}"
+                    "could not start Wednesday (no bundled sidecar for this build, and none found on PATH): {e}"
                 )
             }),
     }
@@ -226,7 +226,7 @@ async fn start_session(
     // One session per project: if another window has this folder, go there and say so, and leave
     // this window as it was.
     if let Some(other) = window_with(&open_folders(&state), &folder, Some(&label)) {
-        let _ = app.emit_to(other.as_str(), "localforge-duplicate-open", folder.clone());
+        let _ = app.emit_to(other.as_str(), "wednesday-duplicate-open", folder.clone());
         focus(&app, &other);
         return Ok("already_open".to_string());
     }
@@ -256,19 +256,19 @@ async fn start_session(
                 CommandEvent::Stdout(bytes) => {
                     for line in String::from_utf8_lossy(&bytes).lines() {
                         if !line.trim().is_empty() {
-                            let _ = app_handle.emit_to(label.as_str(), "localforge-event", line.to_string());
+                            let _ = app_handle.emit_to(label.as_str(), "wednesday-event", line.to_string());
                         }
                     }
                 }
                 CommandEvent::Stderr(bytes) => {
                     let text = String::from_utf8_lossy(&bytes).to_string();
-                    let _ = app_handle.emit_to(label.as_str(), "localforge-stderr", text);
+                    let _ = app_handle.emit_to(label.as_str(), "wednesday-stderr", text);
                 }
                 CommandEvent::Error(err) => {
-                    let _ = app_handle.emit_to(label.as_str(), "localforge-stderr", err);
+                    let _ = app_handle.emit_to(label.as_str(), "wednesday-stderr", err);
                 }
                 CommandEvent::Terminated(_) => {
-                    let _ = app_handle.emit_to(label.as_str(), "localforge-exit", ());
+                    let _ = app_handle.emit_to(label.as_str(), "wednesday-exit", ());
                     break;
                 }
                 _ => {}
@@ -287,6 +287,32 @@ fn send_message(window: tauri::WebviewWindow, state: State<'_, AppState>, messag
     let line = format!("{}\n", message.replace('\n', " "));
     session.child.write(line.as_bytes()).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// The folders the user has trusted, newest last, that still exist: used once to fill the recent-projects
+/// list after the rename to Wednesday (the new app id starts with empty web storage). Read from
+/// Wednesday's settings folder and, before the backend has moved it, LocalForge's.
+#[tauri::command]
+fn trusted_folders() -> Vec<String> {
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(std::path::PathBuf::from);
+    let mut dirs: Vec<std::path::PathBuf> = Vec::new();
+    if let Some(custom) = std::env::var_os("WEDNESDAY_CONFIG_DIR") {
+        dirs.push(custom.into());
+    } else if let Some(home) = home {
+        dirs.push(home.join(".config").join("wednesday"));
+        dirs.push(home.join(".config").join("localforge"));
+    }
+    let mut found: Vec<String> = Vec::new();
+    for dir in dirs {
+        let Ok(text) = std::fs::read_to_string(dir.join("trusted_folders.json")) else { continue };
+        let Ok(list) = serde_json::from_str::<Vec<String>>(&text) else { continue };
+        for folder in list {
+            if std::path::Path::new(&folder).is_dir() && !found.contains(&folder) {
+                found.push(folder);
+            }
+        }
+    }
+    found
 }
 
 /// Which of these folders still exist (for marking deleted ones in the recent-projects list).
@@ -308,7 +334,7 @@ fn stop_session(window: tauri::WebviewWindow, state: State<'_, AppState>) -> Res
 fn folder_open_elsewhere(window: tauri::WebviewWindow, app: AppHandle, state: State<'_, AppState>, folder: String) -> bool {
     match window_with(&open_folders(&state), &folder, Some(window.label())) {
         Some(other) => {
-            let _ = app.emit_to(other.as_str(), "localforge-duplicate-open", folder);
+            let _ = app.emit_to(other.as_str(), "wednesday-duplicate-open", folder);
             focus(&app, &other);
             true
         }
@@ -340,7 +366,7 @@ fn open_windows(state: State<'_, AppState>) -> Vec<OpenWindow> {
     open_folders(&state).into_iter().map(|(label, folder)| OpenWindow { label, folder }).collect()
 }
 
-/// A second launch of the app (another double-click, or `localforge desktop <folder>`) arrives here in
+/// A second launch of the app (another double-click, or `wednesday desktop <folder>`) arrives here in
 /// the running instance: it opens a new window -- on the folder, if one was given.
 fn handle_second_launch(app: &AppHandle, argv: Vec<String>) {
     let app = app.clone();
@@ -358,7 +384,7 @@ fn handle_second_launch(app: &AppHandle, argv: Vec<String>) {
 }
 
 /// The app's menu bar. File holds what used to crowd the window: opening projects, Connectors and LLM
-/// upgrades. A menu click is sent to the focused window as `localforge-menu` (the page opens the dialog);
+/// upgrades. A menu click is sent to the focused window as `wednesday-menu` (the page opens the dialog);
 /// Edit keeps copy/paste working, which a custom menu would otherwise drop on macOS.
 #[cfg(desktop)]
 fn build_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::menu::Menu<R>> {
@@ -391,7 +417,7 @@ fn build_menu<R: tauri::Runtime>(app: &AppHandle<R>) -> tauri::Result<tauri::men
     let window = SubmenuBuilder::new(app, "Window").minimize().maximize().build()?;
     if cfg!(target_os = "macos") {
         // macOS puts the app's own menu first (About, Hide, Quit); elsewhere Close sits in File.
-        let app_menu = SubmenuBuilder::new(app, "LocalForge")
+        let app_menu = SubmenuBuilder::new(app, "Wednesday")
             .about(None)
             .separator()
             .services()
@@ -418,7 +444,7 @@ fn forward_menu_event<R: tauri::Runtime>(app: &AppHandle<R>, id: &str) {
         .or_else(|| windows.get(MAIN_LABEL))
         .or_else(|| windows.values().next());
     if let Some(window) = target {
-        let _ = app.emit_to(window.label(), "localforge-menu", id.to_string());
+        let _ = app.emit_to(window.label(), "wednesday-menu", id.to_string());
     }
 }
 
@@ -452,7 +478,8 @@ pub fn run() {
             open_project_window,
             open_windows,
             folder_open_elsewhere,
-            folders_exist
+            folders_exist,
+            trusted_folders
         ])
         .on_window_event(|window, event| {
             // A closed window takes only its own backend with it.

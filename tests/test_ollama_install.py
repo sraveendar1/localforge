@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 from typer.testing import CliRunner
 
-from localforge import ollama_install, trust
-from localforge.orchestrator import Conversation
-from localforge.serve import StdioServer
+from wednesday import ollama_install, trust
+from wednesday.orchestrator import Conversation
+from wednesday.serve import StdioServer
 
 PAYLOAD = b"pretend this is Ollama" * 1000
 
@@ -111,7 +111,7 @@ def test_start_runs_the_server_and_waits_for_it(tmp_path, monkeypatch):
     monkeypatch.setattr(ollama_install, "mac_app", lambda: None)
     monkeypatch.setattr(ollama_install, "find", lambda: "/x/ollama")
     answers = iter([False, False, True])
-    monkeypatch.setattr("localforge.backends.ollama.OllamaBackend.is_running", lambda self: next(answers))
+    monkeypatch.setattr("wednesday.backends.ollama.OllamaBackend.is_running", lambda self: next(answers))
     monkeypatch.setattr(ollama_install.time, "sleep", lambda s: None)
     started = []
     monkeypatch.setattr(ollama_install.subprocess, "Popen", lambda cmd, **k: started.append(cmd))
@@ -219,7 +219,7 @@ def test_the_message_types_are_routed(tmp_path, monkeypatch):
 
 
 def test_setup_status_says_what_install_would_fetch(tmp_path, monkeypatch):
-    from localforge import serve as serve_module
+    from wednesday import serve as serve_module
     monkeypatch.setattr(serve_module.OllamaBackend, "is_running", lambda self: False)
     monkeypatch.setattr(ollama_install, "installed", lambda: False)
     monkeypatch.setattr(serve_module.shutil, "which", lambda name: None)
@@ -229,7 +229,7 @@ def test_setup_status_says_what_install_would_fetch(tmp_path, monkeypatch):
 
 
 def test_terminal_setup_offers_the_install_and_does_nothing_when_declined(monkeypatch):
-    from localforge import cli as cli_module
+    from wednesday import cli as cli_module
     monkeypatch.setattr(cli_module.shutil, "which", lambda name: None)
     monkeypatch.setattr(ollama_install, "installed", lambda: False)
     monkeypatch.setattr(ollama_install, "install", lambda cb: pytest.fail("installed without a yes"))

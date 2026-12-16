@@ -1,7 +1,7 @@
 """A double-clicked .app gets macOS's minimal launchd PATH, not the user's
 shell PATH -- so `claude` (or any other CLI tool installed via a shell rc
 file: Homebrew, nvm, the tool's own installer) resolves fine from a
-terminal (`npm run tauri dev`) but not from `/Applications/LocalForge
+terminal (`npm run tauri dev`) but not from `/Applications/Wednesday
 Desktop.app`. Reported live: the installed app said "The 'claude' CLI is
 required" right after a terminal-launched dev build had just used it
 successfully. `_augment_path_for_gui_launch()` merges in whatever a login
@@ -9,7 +9,7 @@ shell resolves before `serve --stdio` does any `shutil.which()` lookups.
 """
 import os
 
-import localforge.cli as cli_module
+import wednesday.cli as cli_module
 
 
 def test_merges_in_whatever_the_login_shell_resolves(monkeypatch):
@@ -20,7 +20,7 @@ def test_merges_in_whatever_the_login_shell_resolves(monkeypatch):
         assert cmd[:2] == ["/bin/zsh", "-ilc"] and "printf" in cmd[2]
         assert kwargs.get("stdin") is cli_module.subprocess.DEVNULL  # never the app's protocol pipe
         # start-up files that print a banner must not end up in PATH
-        return type("R", (), {"stdout": "Welcome!\n__LOCALFORGE_PATH__/opt/homebrew/bin:/usr/bin:/bin:/Users/me/.claude/local__LOCALFORGE_END__"})()
+        return type("R", (), {"stdout": "Welcome!\n__WEDNESDAY_PATH__/opt/homebrew/bin:/usr/bin:/bin:/Users/me/.claude/local__WEDNESDAY_END__"})()
 
     monkeypatch.setattr(cli_module.subprocess, "run", fake_run)
     monkeypatch.setattr(cli_module.platform, "system", lambda: "Darwin")
@@ -85,7 +85,7 @@ def test_serve_command_augments_path_before_doing_anything_else(monkeypatch, tmp
     monkeypatch.setattr(cli_module, "_augment_path_for_gui_launch", lambda: calls.append("augment"))
     monkeypatch.setattr(cli_module, "serve_stdio", lambda *a, **k: calls.append("serve_stdio"), raising=False)
 
-    from localforge import serve as serve_module
+    from wednesday import serve as serve_module
     monkeypatch.setattr(serve_module, "serve_stdio", lambda *a, **k: calls.append("serve_stdio"))
 
     from typer.testing import CliRunner

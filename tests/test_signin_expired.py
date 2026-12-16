@@ -1,7 +1,7 @@
 import subprocess
 import types
 
-from localforge import cli_transport, serve
+from wednesday import cli_transport, serve
 
 EXPIRED = cli_transport.CLINotAvailableError("claude exited 1: Failed to authenticate: OAuth session expired and could not be refreshed")
 

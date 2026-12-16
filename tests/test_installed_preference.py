@@ -10,9 +10,9 @@ smaller model for "headroom" and triggered a pointless download.
 
 from unittest.mock import MagicMock, patch
 
-from localforge.advisor import recommend_models
-from localforge.catalog import ModelEntry, best_match, recommendations
-from localforge.hardware import HardwareProfile
+from wednesday.advisor import recommend_models
+from wednesday.catalog import ModelEntry, best_match, recommendations
+from wednesday.hardware import HardwareProfile
 
 
 def _entry(name, modality, tier, ram=8, vram=0, disk=2):
@@ -110,7 +110,7 @@ def test_advisor_tells_the_frontier_model_which_candidates_are_installed():
         raise RuntimeError("stop after capturing the prompt")
 
     installed = {"mistral-nemo:12b"}
-    with patch("localforge.advisor.completion", side_effect=fake_completion):
+    with patch("wednesday.advisor.completion", side_effect=fake_completion):
         recommend_models(HW_WITH_GPU, "claude-opus-5", catalog=CATALOG, installed=installed)
 
     prompt = captured["prompt"]
@@ -126,7 +126,7 @@ def test_advisor_fallback_prefers_installed_models():
     rather than download.
     """
     installed = {"qwen2.5-coder:7b", "mistral-nemo:12b", "qwen2.5:3b"}
-    with patch("localforge.advisor.completion", side_effect=RuntimeError("no network")):
+    with patch("wednesday.advisor.completion", side_effect=RuntimeError("no network")):
         recs = recommend_models(HW_WITH_GPU, "claude-opus-5", catalog=CATALOG, installed=installed)
     assert recs["coding"].name == "qwen2.5-coder:7b"
     assert recs["docs"].name == "mistral-nemo:12b"
@@ -138,7 +138,7 @@ def test_advisor_can_still_choose_an_upgrade_when_it_judges_it_worthwhile():
     """
     response = MagicMock()
     response.choices[0].message.tool_calls[0].function.arguments = '{"coding": "qwen2.5-coder:14b"}'
-    with patch("localforge.advisor.completion", return_value=response):
+    with patch("wednesday.advisor.completion", return_value=response):
         recs = recommend_models(HW_32, "claude-opus-5", catalog=CATALOG, installed={"qwen2.5-coder:7b"})
     assert recs["coding"].name == "qwen2.5-coder:14b"
 
@@ -147,14 +147,14 @@ def test_advisor_can_still_choose_an_upgrade_when_it_judges_it_worthwhile():
 
 
 def test_setup_does_not_pull_models_that_are_already_installed(tmp_path, monkeypatch):
-    """End to end through `localforge setup`: nothing already on disk may be
+    """End to end through `wednesday setup`: nothing already on disk may be
     passed to ensure_available (i.e. re-downloaded/re-checked for pulling).
     """
     from typer.testing import CliRunner
 
-    import localforge.cli as cli_module
+    import wednesday.cli as cli_module
 
-    monkeypatch.setenv("LOCALFORGE_CONFIG_DIR", str(tmp_path / "config"))
+    monkeypatch.setenv("WEDNESDAY_CONFIG_DIR", str(tmp_path / "config"))
     cli_module.config.CONFIG_DIR = tmp_path / "config"
     cli_module.config.CONFIG_FILE = cli_module.config.CONFIG_DIR / "config.env"
 
@@ -205,8 +205,8 @@ def test_an_installed_model_is_not_rejected_for_lack_of_free_disk():
     14b no longer counts as fitting at all -- it leaves the system too
     little memory -- so this uses a machine it does fit.)
     """
-    from localforge.catalog import best_match, candidates, load_catalog
-    from localforge.hardware import GPU, HardwareProfile
+    from wednesday.catalog import best_match, candidates, load_catalog
+    from wednesday.hardware import GPU, HardwareProfile
 
     hw = HardwareProfile(
         os="Darwin", arch="arm64", cpu_cores=12, ram_gb=32, free_disk_gb=5.8,

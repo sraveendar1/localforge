@@ -11,7 +11,7 @@ name: Release desktop app
 # runner for every OS) and only then runs the Tauri build, since
 # tauri.conf.json's externalBin requires that binary to already exist on
 # disk (see scripts/build_sidecar.sh's own comment, and the "resource path
-# `binaries/localforge-...` doesn't exist" failure this exact workflow
+# `binaries/wednesday-...` doesn't exist" failure this exact workflow
 # exists to stop happening to anyone building it by hand).
 #
 # macOS here targets Apple Silicon only (the current macos-latest runner's
@@ -41,7 +41,7 @@ on:
   push:
     tags:
       - "v*"
-  # "Run workflow" button: builds the version in the source (src/localforge/__init__.py) and
+  # "Run workflow" button: builds the version in the source (src/wednesday/__init__.py) and
   # publishes it as release v<version>, e.g. v20261013.1. There is nothing to type: the tag is the
   # version, and every push to main must carry a higher one (version-check.yml).
   workflow_dispatch: {}
@@ -94,7 +94,7 @@ jobs:
           curl -LsSf https://astral.sh/uv/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Build the localforge sidecar
+      - name: Build the Wednesday backend (sidecar)
         run: bash scripts/build_sidecar.sh
 
       - name: Install frontend dependencies
@@ -125,12 +125,12 @@ jobs:
           projectPath: desktop
           tagName: ${{ steps.version.outputs.tag }}
           commitish: ${{ github.sha }}
-          releaseName: "LocalForge Desktop ${{ steps.version.outputs.tag }}"
+          releaseName: "Wednesday ${{ steps.version.outputs.tag }}"
           releaseBody: "See the [README](https://github.com/${{ github.repository }}/blob/main/README.md#installing-the-desktop-app) for what's new and how to install."
           releaseDraft: true
           prerelease: false
 
-      # The app is only useful if the bundled localforge backend starts. Signing
+      # The app is only useful if the bundled Wednesday backend starts. Signing
       # the bundle (bundle.macOS.signingIdentity) re-signs that backend too, and
       # with the hardened runtime on it aborts at launch ("mapping process and
       # mapped file have different Team IDs"): the app then opens but never
@@ -143,7 +143,7 @@ jobs:
           APP="$(ls -d desktop/src-tauri/target/release/bundle/macos/*.app | head -1)"
           echo "App bundle: $APP"
           codesign -dv --verbose=2 "$APP" 2>&1 | grep -E "Identifier|Signature|flags|TeamIdentifier" || true
-          SIDECAR="$(find "$APP/Contents/MacOS" -maxdepth 1 -type f -name 'localforge*' ! -name '*desktop*' | head -1)"
+          SIDECAR="$(find "$APP/Contents/MacOS" -maxdepth 1 -type f -name 'wednesday*' ! -name '*desktop*' | head -1)"
           echo "Backend: $SIDECAR"
           test -x "$SIDECAR"
           env -i HOME="$HOME" PATH=/usr/bin:/bin "$SIDECAR" --help > /dev/null

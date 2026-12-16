@@ -31,7 +31,7 @@ const StatusBar: React.FC<StatusBarProps> = ({ folder, connected, running, model
       <span className="text-mx-muted">|</span>
       <span className={autoApprove ? 'text-mx-green' : 'text-mx-amber'}>{autoApprove ? 'auto' : 'manual'}</span>
       {progressText && <><span className="text-mx-muted">|</span><span className="text-mx-muted">todos</span><span className="text-mx-mid">{progressText}</span></>}
-      {version && <span className="ml-auto text-mx-muted" title="LocalForge version (yyyymmdd.N)" data-testid="app-version">v{version}</span>}
+      {version && <span className="ml-auto text-mx-muted" title="Wednesday version (yyyymmdd.N)" data-testid="app-version">v{version}</span>}
       {running && <button onClick={onCancel} className="ml-2 rounded-sm border border-mx-red bg-transparent px-2 text-mx-red hover:border-mx-bright hover:text-mx-bright">Cancel</button>}
     </div>
   );

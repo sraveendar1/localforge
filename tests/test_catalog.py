@@ -1,5 +1,5 @@
-from localforge.catalog import ModelEntry, NoFittingModelError, best_match, candidates, recommendations
-from localforge.hardware import GPU, HardwareProfile
+from wednesday.catalog import ModelEntry, NoFittingModelError, best_match, candidates, recommendations
+from wednesday.hardware import GPU, HardwareProfile
 
 CATALOG = [
     ModelEntry(name="small-coder", modality="coding", runtime="ollama", min_vram_gb=0, min_ram_gb=8, disk_gb=2, quality_tier=1),

@@ -1,7 +1,7 @@
 """No paid vendor is assumed: with nothing chosen, nothing is picked for the user."""
 from typer.testing import CliRunner
 
-from localforge import config, serve
+from wednesday import config, serve
 
 
 def _clear(monkeypatch):
@@ -33,7 +33,7 @@ def test_a_key_or_sign_in_picks_that_providers_model(monkeypatch):
 
 
 def test_run_with_nothing_chosen_says_so(monkeypatch):
-    import localforge.cli as cli_module
+    import wednesday.cli as cli_module
     _clear(monkeypatch)
     result = CliRunner().invoke(cli_module.app, ["run", "a task"])
     assert result.exit_code == 1

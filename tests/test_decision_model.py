@@ -4,12 +4,12 @@ import json
 
 import pytest
 
-import localforge.serve as serve_module
-from localforge import config, model_fit, project_models, trust
-from localforge.hardware import HardwareProfile
-from localforge.orchestrator import Conversation
-from localforge.serve import StdioServer
-from localforge.tools import Dispatcher
+import wednesday.serve as serve_module
+from wednesday import config, model_fit, project_models, trust
+from wednesday.hardware import HardwareProfile
+from wednesday.orchestrator import Conversation
+from wednesday.serve import StdioServer
+from wednesday.tools import Dispatcher
 
 
 def _hw():
@@ -105,7 +105,7 @@ def test_downloading_one_makes_it_the_decision_model(tmp_path, fake):
 
 
 def test_research_can_suggest_a_decision_model():
-    from localforge import research
+    from wednesday import research
 
     out = research.verify(
         [{"name": "tev1:0.8b", "modality": "decision", "why": "Jev-style, tiny"}], _hw(), {"gemma3:12b"}, {"decision": "gemma3:12b"}, set(),

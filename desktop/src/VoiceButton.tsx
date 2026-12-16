@@ -26,22 +26,22 @@ const MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.platform |
 const DICTATION_TIP = MAC ? " Meanwhile you can dictate with macOS itself: press the Fn key twice." : "";
 
 const MIC_BLOCKED: Problem = {
-  title: "LocalForge isn't allowed to use the microphone.",
+  title: "Wednesday isn't allowed to use the microphone.",
   steps: MAC
-    ? "Open System Settings → Privacy & Security → Microphone, switch LocalForge on, then quit and reopen LocalForge (macOS applies it after a restart)."
-    : "Allow the microphone for LocalForge in your system's privacy settings, then reopen the app.",
+    ? "Open System Settings → Privacy & Security → Microphone, switch Wednesday on, then quit and reopen Wednesday (macOS applies it after a restart)."
+    : "Allow the microphone for Wednesday in your system's privacy settings, then reopen the app.",
 };
 const MESSAGES: { [code: string]: Problem } = {
   "not-allowed": {
-    title: "Speech recognition isn't allowed for LocalForge.",
+    title: "Speech recognition isn't allowed for Wednesday.",
     steps: MAC
-      ? "Open System Settings → Privacy & Security → Speech Recognition and switch LocalForge on. Also check System Settings → Keyboard → Dictation is On. Then quit and reopen LocalForge."
-      : "Allow speech recognition for LocalForge in your system's privacy settings, then reopen the app.",
+      ? "Open System Settings → Privacy & Security → Speech Recognition and switch Wednesday on. Also check System Settings → Keyboard → Dictation is On. Then quit and reopen Wednesday."
+      : "Allow speech recognition for Wednesday in your system's privacy settings, then reopen the app.",
   },
   "service-not-allowed": {
     title: "The system's speech service is switched off.",
     steps: MAC
-      ? "Turn on System Settings → Keyboard → Dictation (and Siri & Spotlight if it asks), then quit and reopen LocalForge."
+      ? "Turn on System Settings → Keyboard → Dictation (and Siri & Spotlight if it asks), then quit and reopen Wednesday."
       : "Turn on your system's speech or dictation service, then try again.",
   },
   "no-speech": { title: "I didn't hear anything.", steps: "Click the microphone again and start speaking right away, a little closer to the microphone." },
@@ -51,7 +51,7 @@ const MESSAGES: { [code: string]: Problem } = {
 };
 const unknown = (code: string): Problem => ({
   title: "Voice input stopped unexpectedly.",
-  steps: "Try again. If it keeps happening, restart LocalForge." + DICTATION_TIP,
+  steps: "Try again. If it keeps happening, restart Wednesday." + DICTATION_TIP,
   code,
 });
 

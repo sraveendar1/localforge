@@ -6,9 +6,9 @@ import json
 
 import pytest
 
-from localforge import brief, memory, trust
-from localforge.orchestrator import Conversation
-from localforge.serve import StdioServer
+from wednesday import brief, memory, trust
+from wednesday.orchestrator import Conversation
+from wednesday.serve import StdioServer
 
 NOTE = """## Goal
 Build the inventory dashboard.
@@ -31,7 +31,7 @@ class FakeDispatcher:
         self.reply, self.installed = reply, {"gemma3:12b"}
 
     def resolve(self, modality):
-        from localforge.catalog import ModelEntry
+        from wednesday.catalog import ModelEntry
 
         return ModelEntry(name="gemma3:12b", modality=modality, runtime="ollama", min_vram_gb=0, min_ram_gb=0, disk_gb=1, quality_tier=1)
 
@@ -173,7 +173,7 @@ def test_real_requests_are_still_goals(text):
 
 
 def test_a_question_recorded_earlier_is_replaced_by_the_next_real_request(tmp_path):
-    from localforge import memory
+    from wednesday import memory
 
     folder = memory.ensure_dir(tmp_path)
     (folder / brief.REQUEST_FILE).write_text("Can you summarize what is left\n")
@@ -193,7 +193,7 @@ def test_agents_md_that_only_copies_the_first_message_does_not_beat_the_rewritte
     raw = "Hi The Overall goal of the project is to use OSquery to diferent what area the AI agents are running on the machines"
     assert brief.record_goal(tmp_path, raw)
     (tmp_path / "AGENTS.md").write_text(f"# Project brief\n\n## What this project is\n\n{raw}\n")
-    from localforge import memory
+    from wednesday import memory
 
     (memory.project_dir(tmp_path) / brief.GOAL_FILE).write_text("A tool that uses osquery to find which AI agents are running on a machine.\n")
     (memory.project_dir(tmp_path) / brief.REFINED_FILE).write_text("1\n")
@@ -225,7 +225,7 @@ def _agents(tmp_path, goal_text):
 
 
 def test_a_question_in_agents_md_is_not_shown_as_the_goal(tmp_path):
-    from localforge import brief
+    from wednesday import brief
     _agents(tmp_path, "Can you summarize what is left")
     assert brief.project_goal(tmp_path) != "Can you summarize what is left"
     (tmp_path / "README.md").write_text("# Signals\n\nA Streamlit bot that scans US stocks for RSI signals.\n")
@@ -233,7 +233,7 @@ def test_a_question_in_agents_md_is_not_shown_as_the_goal(tmp_path):
 
 
 def test_an_evolved_goal_that_is_a_question_is_not_shown(tmp_path):
-    from localforge import brief, memory
+    from wednesday import brief, memory
     folder = memory.ensure_dir(tmp_path)
     brief.goal_path(tmp_path).write_text("Can you summarize what is left\n")
     (folder / brief.EVOLVED_FILE).write_text("1\n")
@@ -241,14 +241,14 @@ def test_an_evolved_goal_that_is_a_question_is_not_shown(tmp_path):
 
 
 def test_a_question_is_never_written_into_agents_md_as_the_goal():
-    from localforge import brief
+    from wednesday import brief
     assert brief.with_goal("", "what is the next step") == ""
     text = "# Project brief\n\n## What this project is\n\nA trading bot.\n"
     assert brief.with_goal_replaced(text, "Can you summarize what is left") == text
 
 
 def test_a_real_description_still_counts_as_a_goal():
-    from localforge import brief
+    from wednesday import brief
     for good in ("A Streamlit bot that scans US stocks for RSI and MACD signals and posts alerts.",
                  "Build a dashboard for trading signals", "LocalForge orchestrates local models for coding."):
         assert brief.looks_like_goal(good), good

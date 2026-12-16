@@ -147,7 +147,7 @@ export function ConnectorsDialog({ items, result, send, onClose, running, repos 
           <h2 className="text-base font-semibold uppercase tracking-widest text-mx-bright">Connectors</h2>
           <button type="button" className="ml-auto text-mx-muted hover:text-mx-bright" onClick={onClose} aria-label="Close">✕</button>
         </div>
-        <p className="mt-1 text-mx-mid">Connect an account once; switch it on only for the projects that should use it. Connectors are used by LocalForge only.</p>
+        <p className="mt-1 text-mx-mid">Connect an account once; switch it on only for the projects that should use it. Connectors are used by Wednesday only.</p>
         {items.map(c => (
           <section key={c.id} className="mt-3 rounded-sm border border-mx-dim bg-mx-panel2 p-3" data-testid={`connector-${c.id}`}>
             <div className="flex items-center gap-2">
@@ -200,7 +200,7 @@ export function ConnectorsDialog({ items, result, send, onClose, running, repos 
                   <div className="space-y-1" data-testid="branch-step">
                     <div className="text-xs text-mx-mid">{result?.branchOffer ? "Linked. Now start working on a branch of your own (main stays as it is):" : "Work on a branch:"}</div>
                     <div className="flex gap-2">
-                      <input value={branch} onChange={e => setBranch(e.target.value)} placeholder={c.status.branch && c.status.branch !== "main" && c.status.branch !== "master" ? `on ${c.status.branch}` : "localforge/my-feature"} data-testid="branch-name"
+                      <input value={branch} onChange={e => setBranch(e.target.value)} placeholder={c.status.branch && c.status.branch !== "main" && c.status.branch !== "master" ? `on ${c.status.branch}` : "wednesday/my-feature"} data-testid="branch-name"
                         className="min-w-0 flex-1 rounded-sm border border-mx-dim bg-mx-bg px-2 py-1 text-mx-bright" />
                       <button type="button" disabled={!branch.trim() || !!busy || running} data-testid="branch-start"
                         className={btn + "border-mx-green text-mx-green hover:text-mx-bright"}

@@ -150,7 +150,7 @@ export function ModelsPanel({
 
 // "Is there a better open-weight model for this machine?" Compares what is installed with the catalog's
 // balanced pick for this hardware (it doesn't search the internet), shows what would be downloaded and
-// removed, and does it on a click. Only models LocalForge itself installed are ever removed.
+// removed, and does it on a click. Only models Wednesday itself installed are ever removed.
 export function UpgradeCard({
   upgrade, pulls, busy, connected, onCheck, onApply, onResearch, onAdopt,
 }: {
@@ -187,7 +187,7 @@ export function UpgradeCard({
         <div className="text-[11px] text-mx-muted">Checks whether a better open-weight model fits this machine.</div>
       )}
       {plan && !plan.ok && <div className="text-[11px] text-mx-amber" data-testid="upgrade-problem">{plan.message}</div>}
-      {plan?.ok && plan.empty && !plan.blocked && <div className="text-[11px] text-mx-green">Nothing better in LocalForge's own list of models. Newer models are found by looking online (below).</div>}
+      {plan?.ok && plan.empty && !plan.blocked && <div className="text-[11px] text-mx-green">Nothing better in Wednesday's own list of models. Newer models are found by looking online (below).</div>}
       {plan?.ok && plan.blocked && <div className="text-[11px] text-mx-amber">A better model fits, but the upgrade {plan.blocked}.</div>}
       {plan?.ok && !plan.empty && (
         <ul className="mt-1 space-y-0.5 text-[11px] text-mx-mid" data-testid="upgrade-plan">
@@ -202,7 +202,7 @@ export function UpgradeCard({
         <div className="mt-1 text-[11px] text-mx-muted" data-testid="upgrade-skipped">Not checked, because they use a paid model: {(plan.skipped ?? []).join(", ")}.</div>
       )}
       {plan?.ok && plan.unused_own.length > 0 && (
-        <div className="mt-1 text-[11px] text-mx-muted">Not installed by LocalForge, so left alone: {plan.unused_own.join(", ")}</div>
+        <div className="mt-1 text-[11px] text-mx-muted">Not installed by Wednesday, so left alone: {plan.unused_own.join(", ")}</div>
       )}
       {downloading.map(([name, p]) => (
         <div key={name} className="mt-1 text-[11px] text-mx-mid">Downloading {name}{pct(p) !== null ? ` ${pct(p)}%` : "…"}</div>
@@ -226,7 +226,7 @@ export function UpgradeCard({
           disabled={!connected || !!research?.running}
           onClick={onResearch}
           data-testid="research-start"
-          title="Your orchestrator searches the web for newer open-weight models; LocalForge then checks every name against Ollama's registry and your machine's memory and disk. It uses the orchestrator for a few steps."
+          title="Your orchestrator searches the web for newer open-weight models; Wednesday then checks every name against Ollama's registry and your machine's memory and disk. It uses the orchestrator for a few steps."
           className="w-full rounded-sm border border-mx-dim px-2 py-1 text-center text-mx-mid hover:border-mx-mid hover:text-mx-bright disabled:opacity-50"
         >
           {research?.running ? "Researching…" : "Research newer models online"}
@@ -249,7 +249,7 @@ export function UpgradeCard({
 }
 
 // One verified suggestion: what it is, why, how big, what it would replace, and a tick to remove that one
-// afterwards (on by default for a model LocalForge installed; off, and labelled, for one the user installed).
+// afterwards (on by default for a model Wednesday installed; off, and labelled, for one the user installed).
 function ResearchRow({ s, outcome, pull, onAdopt }: { s: Suggestion; outcome?: { ok: boolean; message: string }; pull?: PullState; onAdopt: (s: Suggestion, deleteOld: boolean) => void }) {
   const [deleteOld, setDeleteOld] = useState(true);  // replacing means the old one goes (untick to keep it)
   const downloading = !!pull && !pull.done && pull.ctx === "research";

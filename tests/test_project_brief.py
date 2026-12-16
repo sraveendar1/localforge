@@ -1,4 +1,4 @@
-"""`localforge goals` (`/init` is a backward-compatible alias): a project
+"""`wednesday goals` (`/init` is a backward-compatible alias): a project
 brief, like Claude Code's CLAUDE.md, written and kept current by the local
 memory model.
 
@@ -16,14 +16,14 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
-import localforge.orchestrator as orch
-from localforge import brief, memory, trust
-from localforge.catalog import ModelEntry
-from localforge.hardware import HardwareProfile
-from localforge.orchestrator import RunResult, RunStats
-from localforge.tools import Dispatcher
-from localforge.workspace import Workspace
+import wednesday.cli as cli_module
+import wednesday.orchestrator as orch
+from wednesday import brief, memory, trust
+from wednesday.catalog import ModelEntry
+from wednesday.hardware import HardwareProfile
+from wednesday.orchestrator import RunResult, RunStats
+from wednesday.tools import Dispatcher
+from wednesday.workspace import Workspace
 
 KEEPER = ModelEntry(name="qwen2.5:7b", modality="general", runtime="stub", min_vram_gb=0, min_ram_gb=4, disk_gb=4, quality_tier=1)
 DRAFT = "# Project brief\n\n## What this project is\nA todo API for the team.\n"
@@ -65,7 +65,7 @@ def project(tmp_path, monkeypatch):
 def local_keeper(monkeypatch):
     backend = Local()
     monkeypatch.setattr(cli_module, "_memory_dispatcher", lambda hooks=None: Dispatcher(_hw(), catalog=[KEEPER], installed={KEEPER.name}, hooks=hooks))
-    monkeypatch.setitem(__import__("localforge.backends", fromlist=["BACKENDS"]).BACKENDS, "stub", backend)
+    monkeypatch.setitem(__import__("wednesday.backends", fromlist=["BACKENDS"]).BACKENDS, "stub", backend)
     return backend
 
 
@@ -302,7 +302,7 @@ def test_declining_the_first_task_offer_is_not_asked_again_this_session(project,
 
 def test_a_scripted_run_is_never_asked_about_goals(project, capsys):
     """Default test environment: no real tty, so this must never fire --
-    a scripted/CI `localforge run` must not block on a prompt."""
+    a scripted/CI `wednesday run` must not block on a prompt."""
     cli_module.console.push_theme(cli_module.theme.get_theme("matrix"))
     try:
         with patch.object(cli_module, "run_orchestrator", return_value=RunResult("done", RunStats())):
@@ -362,7 +362,7 @@ def test_goals_offers_never_read_stdin_from_the_background_worker_thread(project
     offer must be skipped -- not just answered a particular way -- whenever
     `run()` executes on the worker thread; _ask_number must never even be
     called there."""
-    from localforge.background import TaskRunner
+    from wednesday.background import TaskRunner
 
     monkeypatch.setattr(cli_module.sys.stdin, "isatty", lambda: True)
     monkeypatch.setattr(cli_module, "_ask_number", lambda *a: pytest.fail("_ask_number was called from the worker thread"))
@@ -469,7 +469,7 @@ def test_the_repl_lets_goals_through_while_busy_so_it_can_decide_for_itself():
     now tells a mutating refresh apart from a harmless read."""
     from unittest.mock import MagicMock
 
-    from localforge import repl
+    from wednesday import repl
 
     runner = MagicMock()
     runner.approval = None

@@ -1,7 +1,7 @@
 """A trusted project folder that was deleted is handled quietly: it leaves the trusted list."""
 from pathlib import Path
 
-from localforge import trust
+from wednesday import trust
 
 
 def test_deleted_trusted_folders_are_forgotten(tmp_path):

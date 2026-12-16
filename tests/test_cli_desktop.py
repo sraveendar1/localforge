@@ -7,12 +7,12 @@ import platform
 import pytest
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
+import wednesday.cli as cli_module
 
 
 @pytest.fixture(autouse=True)
 def _clear_desktop_bin_override(monkeypatch):
-    monkeypatch.delenv("LOCALFORGE_DESKTOP_BIN", raising=False)
+    monkeypatch.delenv("WEDNESDAY_DESKTOP_BIN", raising=False)
 
 
 def test_desktop_command_fails_cleanly_with_no_app_installed(monkeypatch, tmp_path):
@@ -52,21 +52,21 @@ def test_desktop_command_uses_macos_open_for_an_app_bundle(monkeypatch, tmp_path
 
 
 def test_env_override_takes_priority_and_must_exist(monkeypatch, tmp_path):
-    real_bin = tmp_path / "my-localforge-desktop"
+    real_bin = tmp_path / "my-wednesday-desktop"
     real_bin.write_text("#!/bin/sh\n")
-    monkeypatch.setenv("LOCALFORGE_DESKTOP_BIN", str(real_bin))
+    monkeypatch.setenv("WEDNESDAY_DESKTOP_BIN", str(real_bin))
     assert cli_module._find_desktop_app_binary() == real_bin
 
-    monkeypatch.setenv("LOCALFORGE_DESKTOP_BIN", str(tmp_path / "does-not-exist"))
+    monkeypatch.setenv("WEDNESDAY_DESKTOP_BIN", str(tmp_path / "does-not-exist"))
     assert cli_module._find_desktop_app_binary() is None
 
 
 def test_linux_lookup_uses_path(monkeypatch, tmp_path):
     monkeypatch.setattr(cli_module.platform, "system", lambda: "Linux")
-    fake = tmp_path / "localforge-desktop"
+    fake = tmp_path / "wednesday-desktop"
     fake.write_text("#!/bin/sh\n")
     fake.chmod(0o755)
-    monkeypatch.setattr(cli_module.shutil, "which", lambda name: str(fake) if name == "localforge-desktop" else None)
+    monkeypatch.setattr(cli_module.shutil, "which", lambda name: str(fake) if name == "wednesday-desktop" else None)
     assert cli_module._find_desktop_app_binary() == fake
 
 

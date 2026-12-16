@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from localforge import connectors
+from wednesday import connectors
 
 # assembled at run time so secret scanners don't mistake the stand-in for a real token
 FAKE_SLACK = "-".join(["xo" + "xb", "1" * 10, "2" * 10, "Fake" * 4])
@@ -88,14 +88,14 @@ def _repo(tmp_path):
 
 def test_start_branch_creates_or_switches_and_leaves_main_alone(tmp_path):
     root = _repo(tmp_path)
-    ok, msg = connectors.start_branch(root, "localforge/add-login")
-    assert ok and "Created branch" in msg and connectors.git_status(root)["branch"] == "localforge/add-login"
+    ok, msg = connectors.start_branch(root, "wednesday/add-login")
+    assert ok and "Created branch" in msg and connectors.git_status(root)["branch"] == "wednesday/add-login"
     subprocess.run(["git", "checkout", "-q", "main"], cwd=root, check=True)
-    ok, msg = connectors.start_branch(root, "localforge/add-login")
-    assert ok and msg.startswith("Switched") and connectors.git_status(root)["branch"] == "localforge/add-login"
+    ok, msg = connectors.start_branch(root, "wednesday/add-login")
+    assert ok and msg.startswith("Switched") and connectors.git_status(root)["branch"] == "wednesday/add-login"
     for bad in ("", "a..b", "-x y", "ends.lock", "/abs"):
         assert not connectors.start_branch(root, bad)[0], bad
 
 
 def test_branch_names_are_suggested_from_the_request():
-    assert connectors.suggest_branch("Please add a login page to the app") == "localforge/add-login-page-app"
+    assert connectors.suggest_branch("Please add a login page to the app") == "wednesday/add-login-page-app"

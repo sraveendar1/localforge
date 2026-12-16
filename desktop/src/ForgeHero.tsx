@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 
-// The intro's title art: green "digital rain" falling behind the LocalForge wordmark, and a hammer
+// The intro's title art: green "digital rain" falling behind the Wednesday wordmark, and a hammer
 // forging a glowing bar on an anvil, throwing sparks on every strike (the title flares with it).
 // Original artwork in the app's own Matrix style. Everything stands still when the system asks for
 // reduced motion, and the rain pauses when the window is hidden.
@@ -98,7 +98,7 @@ export function ForgeHero() {
       <MatrixRain />
       <div className="relative flex flex-col items-center gap-1 px-6 pb-6 pt-8 text-center">
         <Anvil />
-        <h1 className="forge-title text-3xl font-semibold uppercase tracking-[0.35em] text-mx-bright glow">LocalForge</h1>
+        <h1 className="forge-title text-3xl font-semibold uppercase tracking-[0.35em] text-mx-bright glow">Wednesday</h1>
         <p className="mt-1 text-[11px] uppercase tracking-[0.3em] text-mx-green">plan · forge · approve</p>
       </div>
       <style>{`

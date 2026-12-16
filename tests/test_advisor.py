@@ -1,6 +1,6 @@
-from localforge.advisor import recommend_models
-from localforge.catalog import ModelEntry
-from localforge.hardware import GPU, HardwareProfile
+from wednesday.advisor import recommend_models
+from wednesday.catalog import ModelEntry
+from wednesday.hardware import GPU, HardwareProfile
 
 CATALOG = [
     ModelEntry(name="small-coder", modality="coding", runtime="ollama", min_vram_gb=0, min_ram_gb=8, disk_gb=2, quality_tier=1),

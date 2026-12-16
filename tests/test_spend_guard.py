@@ -11,15 +11,15 @@ from datetime import datetime
 import pytest
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
-import localforge.tools as tools
-from localforge import config, spend, trust
-from localforge import delegate_target as dt
-from localforge.backends import cloud
-from localforge.hardware import HardwareProfile
-from localforge.serve import StdioServer
-from localforge.tools import Dispatcher
-from localforge.workspace import Workspace
+import wednesday.cli as cli_module
+import wednesday.tools as tools
+from wednesday import config, spend, trust
+from wednesday import delegate_target as dt
+from wednesday.backends import cloud
+from wednesday.hardware import HardwareProfile
+from wednesday.serve import StdioServer
+from wednesday.tools import Dispatcher
+from wednesday.workspace import Workspace
 
 runner = CliRunner()
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 30
@@ -106,14 +106,14 @@ def test_a_reached_limit_stops_even_when_the_price_is_unknown():
 
 def test_the_limit_can_be_removed_and_is_saved_with_the_settings():
     spend.set_budget("gemini", 10)
-    assert "LOCALFORGE_BUDGET_USD_GEMINI=10" in config.CONFIG_FILE.read_text() and spend.budget("gemini") == 10.0
+    assert "WEDNESDAY_BUDGET_USD_GEMINI=10" in config.CONFIG_FILE.read_text() and spend.budget("gemini") == 10.0
     spend.set_budget("gemini", None)
     assert spend.budget("gemini") is None
 
 
 @pytest.mark.parametrize("raw", ["", "abc", "-5", "0"])
 def test_a_nonsense_limit_means_no_limit(monkeypatch, raw):
-    monkeypatch.setenv("LOCALFORGE_BUDGET_USD_GEMINI", raw)
+    monkeypatch.setenv("WEDNESDAY_BUDGET_USD_GEMINI", raw)
     assert spend.budget("gemini") is None
 
 
@@ -158,7 +158,7 @@ def test_past_the_limit_nothing_is_asked_generated_or_billed(tmp_path, gemini):
     spend.record("gemini", 0.03)  # 0.03 + 0.039 > 0.05
     d, asked = _dispatcher(tmp_path)
     out = _gen(d)
-    assert "would go over this month's gemini limit" in out and "Nothing was generated or billed" in out and "localforge budget" in out
+    assert "would go over this month's gemini limit" in out and "Nothing was generated or billed" in out and "wednesday budget" in out
     assert asked == [] and gemini.calls == 0 and spend.spent("gemini") == pytest.approx(0.03)
 
 
@@ -178,7 +178,7 @@ def test_a_declined_save_is_still_billed_and_still_counted(tmp_path, gemini):
 
 
 def test_a_login_based_image_is_not_billed_or_asked_about(tmp_path, monkeypatch):
-    monkeypatch.setattr("localforge.cli_transport.available", lambda p: p == "openai")
+    monkeypatch.setattr("wednesday.cli_transport.available", lambda p: p == "openai")
     dt.apply("image", "cli:openai:codex-image")
 
     class Cli:
@@ -229,7 +229,7 @@ def test_budget_refuses_nonsense():
 
 
 def test_the_slash_help_lists_budget():
-    from localforge import repl
+    from wednesday import repl
 
     assert "/budget" in [name for name, _description in repl.slash_commands()]
 

@@ -2,9 +2,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-import localforge.orchestrator as orch_module
-from localforge.hardware import HardwareProfile
-from localforge.orchestrator import KEEP_RECENT_TOOL_RESULTS, _collapse_old_tool_results
+import wednesday.orchestrator as orch_module
+from wednesday.hardware import HardwareProfile
+from wednesday.orchestrator import KEEP_RECENT_TOOL_RESULTS, _collapse_old_tool_results
 
 
 def _hw() -> HardwareProfile:
@@ -130,6 +130,6 @@ def test_run_never_sends_unbounded_history_to_the_frontier_model():
     collapsed = [m for m in tool_msgs if m["content"].startswith("[superseded:")]
     full = [m for m in tool_msgs if not m["content"].startswith("[superseded:")]
     # on an API key old results are shortened in batches (prompt caching), so at most KEEP + BATCH stay full
-    from localforge.orchestrator import COLLAPSE_BATCH
+    from wednesday.orchestrator import COLLAPSE_BATCH
     assert KEEP_RECENT_TOOL_RESULTS <= len(full) <= KEEP_RECENT_TOOL_RESULTS + COLLAPSE_BATCH
     assert len(collapsed) == rounds_before_final - len(full)

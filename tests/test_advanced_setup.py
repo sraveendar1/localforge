@@ -1,4 +1,4 @@
-"""`localforge setup` asks, right after the orchestrator is chosen, whether
+"""`wednesday setup` asks, right after the orchestrator is chosen, whether
 the local/cloud models that coding/docs/general work is delegated to should
 be picked automatically or per task type ("Advanced"). Also: /models and
 /advanced-model name the concrete model that "auto" currently resolves to,
@@ -7,10 +7,10 @@ instead of just the word "auto" (reported: "this is not intuitive").
 import pytest
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
-from localforge import delegate_target as dt
-from localforge.catalog import ModelEntry, load_catalog
-from localforge.hardware import HardwareProfile
+import wednesday.cli as cli_module
+from wednesday import delegate_target as dt
+from wednesday.catalog import ModelEntry, load_catalog
+from wednesday.hardware import HardwareProfile
 
 runner = CliRunner()
 
@@ -62,7 +62,7 @@ def test_picking_a_cloud_model_clears_the_download_entry_and_pins_it(monkeypatch
 
 def test_a_cloud_pick_uses_the_providers_default_model_when_none_is_typed(monkeypatch):
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
-    from localforge import config
+    from wednesday import config
 
     recs = _recs()
     _scripted(monkeypatch, ["3", "a", "anthropic", "", "", ""])  # blank model -> default

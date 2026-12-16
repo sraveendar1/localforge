@@ -8,17 +8,17 @@ transcript that was never going to survive a process restart anyway.
 Reported as "when I switch folders the chats are completely lost".
 
 StdioServer.close() now mirrors `_save_memory_at_exit()`: extract_facts()
-then compact() run against whatever local model localforge.memory.keeper()
+then compact() run against whatever local model wednesday.memory.keeper()
 resolves, exactly like ending a terminal session with /exit already did.
 """
 
 import io
 
-from localforge import trust
-from localforge.orchestrator import Conversation
-from localforge.serve import StdioServer
+from wednesday import trust
+from wednesday.orchestrator import Conversation
+from wednesday.serve import StdioServer
 
-import localforge.serve as serve_module
+import wednesday.serve as serve_module
 
 
 def make_server(tmp_path, conversation=None, **kwargs):

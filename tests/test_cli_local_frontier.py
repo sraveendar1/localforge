@@ -3,9 +3,9 @@ from unittest.mock import patch
 import pytest
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
-from localforge.catalog import ModelEntry
-from localforge.hardware import HardwareProfile
+import wednesday.cli as cli_module
+from wednesday.catalog import ModelEntry
+from wednesday.hardware import HardwareProfile
 
 CATALOG_PICK = {
     "coding": ModelEntry(
@@ -31,7 +31,7 @@ class StubOllama:
 
 @pytest.fixture
 def isolated_setup_env(tmp_path, monkeypatch):
-    monkeypatch.setenv("LOCALFORGE_CONFIG_DIR", str(tmp_path / "config"))
+    monkeypatch.setenv("WEDNESDAY_CONFIG_DIR", str(tmp_path / "config"))
     cli_module.config.CONFIG_DIR = tmp_path / "config"
     cli_module.config.CONFIG_FILE = cli_module.config.CONFIG_DIR / "config.env"
 
@@ -62,7 +62,7 @@ def test_setup_with_local_provider_needs_no_api_key_and_pulls_orchestrator_model
     assert isolated_setup_env.pulled[0] == "qwen2.5:72b"
 
     saved = cli_module.config.CONFIG_FILE.read_text()
-    assert "LOCALFORGE_FRONTIER_MODEL=ollama/qwen2.5:72b" in saved
+    assert "WEDNESDAY_FRONTIER_MODEL=ollama/qwen2.5:72b" in saved
     assert "ANTHROPIC_API_KEY" not in saved
     assert "OPENAI_API_KEY" not in saved
 
@@ -71,7 +71,7 @@ def test_doctor_reports_configured_for_local_frontier_without_any_api_key(monkey
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    monkeypatch.setenv("LOCALFORGE_FRONTIER_MODEL", "ollama/qwen2.5:72b")
+    monkeypatch.setenv("WEDNESDAY_FRONTIER_MODEL", "ollama/qwen2.5:72b")
 
     hw = HardwareProfile(os="Linux", arch="x86_64", cpu_cores=8, ram_gb=32, free_disk_gb=100, gpus=[])
     with (
@@ -90,9 +90,9 @@ def test_doctor_reports_configured_for_local_frontier_without_any_api_key(monkey
 def test_doctor_local_orchestrator_ignores_a_stale_claude_login_but_needs_the_model(monkeypatch):
     """Reported: with a local orchestrator chosen, doctor still checked
     `claude` (left over from an earlier Claude-login setup)."""
-    monkeypatch.setenv("LOCALFORGE_FRONTIER_MODEL", "ollama/gemma3:4b")
-    monkeypatch.setenv("LOCALFORGE_AUTH_METHOD", "cli_login")
-    monkeypatch.setenv("LOCALFORGE_FRONTIER_PROVIDER", "anthropic")
+    monkeypatch.setenv("WEDNESDAY_FRONTIER_MODEL", "ollama/gemma3:4b")
+    monkeypatch.setenv("WEDNESDAY_AUTH_METHOD", "cli_login")
+    monkeypatch.setenv("WEDNESDAY_FRONTIER_PROVIDER", "anthropic")
     hw = HardwareProfile(os="Linux", arch="x86_64", cpu_cores=8, ram_gb=32, free_disk_gb=100, gpus=[])
     with (
         patch.object(cli_module, "shutil") as mock_shutil,

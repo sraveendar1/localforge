@@ -8,11 +8,11 @@ import time
 
 import pytest
 
-from localforge import config, locks, trust
+from wednesday import config, locks, trust
 
 
 def _hold(config_dir, folder, ready, release):
-    from localforge import config as c, locks as l
+    from wednesday import config as c, locks as l
 
     c.CONFIG_DIR = type(c.CONFIG_DIR)(config_dir)
     lock = l.acquire_project(folder)
@@ -22,7 +22,7 @@ def _hold(config_dir, folder, ready, release):
 
 
 def _hold_model(config_dir, ready, release):
-    from localforge import config as c, locks as l
+    from wednesday import config as c, locks as l
 
     c.CONFIG_DIR = type(c.CONFIG_DIR)(config_dir)
     lock = l.FileLock(l.locks_dir() / "model.lock")
@@ -154,7 +154,7 @@ def test_serve_tells_a_second_window_the_folder_is_already_open(tmp_path, capsys
     import io
     import sys
 
-    import localforge.serve as serve_module
+    import wednesday.serve as serve_module
 
     ctx = mp.get_context("spawn")
     ready, release = ctx.Event(), ctx.Event()

@@ -9,12 +9,12 @@ import json
 import threading
 from unittest.mock import MagicMock, patch
 
-import localforge.orchestrator as orch
-import localforge.serve as serve_module
-from localforge import trust
-from localforge.hardware import HardwareProfile
-from localforge.orchestrator import Conversation, RunResult, RunStats
-from localforge.serve import StdioServer, classify_midrun, plan_steps
+import wednesday.orchestrator as orch
+import wednesday.serve as serve_module
+from wednesday import trust
+from wednesday.hardware import HardwareProfile
+from wednesday.orchestrator import Conversation, RunResult, RunStats
+from wednesday.serve import StdioServer, classify_midrun, plan_steps
 
 PLAN = (
     "## Proposed plan\n**Goal:** add hello\n**Steps:**\n1. Create `hello.py` with a greeting\n"
@@ -309,7 +309,7 @@ def test_stop_mid_run_and_queued_items_can_be_sent_to_the_running_task(tmp_path)
 def test_a_request_for_more_work_sent_mid_task_is_queued_not_a_note():
     """Reported: "Can you also the push the completed code to github" sent while a build ran became a note
     for the running task and never showed in the Queue."""
-    from localforge.serve import classify_midrun
+    from wednesday.serve import classify_midrun
 
     assert classify_midrun("Can you also the push the completed code to github") == "queue"
     assert classify_midrun("also write the README") == "queue"
@@ -320,8 +320,8 @@ def test_a_request_for_more_work_sent_mid_task_is_queued_not_a_note():
 
 def test_a_bare_godmode_switches_it(tmp_path):
     import io
-    from localforge import approvals
-    from localforge.serve import StdioServer
+    from wednesday import approvals
+    from wednesday.serve import StdioServer
 
     server = StdioServer(tmp_path, "gpt-5", out=io.StringIO(), inp=io.StringIO(), scratch_root=tmp_path / "s")
     try:
@@ -349,8 +349,8 @@ def _settle(server, seconds=10):
 def test_godmode_recovers_from_a_failure_by_itself_and_knows_what_failed(tmp_path):
     """Reported: "even in god mode if there is a failure it is not picking up when there is a error";
     asked for: "self aware of its state, perform the fix and move on"."""
-    from localforge import approvals
-    from localforge.orchestrator import OrchestrationError
+    from wednesday import approvals
+    from wednesday.orchestrator import OrchestrationError
 
     seen = []
 
@@ -376,9 +376,9 @@ def test_godmode_recovers_from_a_failure_by_itself_and_knows_what_failed(tmp_pat
 
 
 def test_godmode_gives_up_after_its_recoveries_and_shows_the_card(tmp_path):
-    from localforge import approvals
-    from localforge.orchestrator import OrchestrationError
-    from localforge.serve import GOD_MAX_RECOVERIES
+    from wednesday import approvals
+    from wednesday.orchestrator import OrchestrationError
+    from wednesday.serve import GOD_MAX_RECOVERIES
 
     calls = []
 
@@ -400,7 +400,7 @@ def test_godmode_gives_up_after_its_recoveries_and_shows_the_card(tmp_path):
 
 
 def test_without_godmode_a_failure_waits_for_the_user(tmp_path):
-    from localforge.orchestrator import OrchestrationError
+    from wednesday.orchestrator import OrchestrationError
 
     calls = []
 

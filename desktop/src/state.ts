@@ -103,7 +103,7 @@ export type UpgradePlan = {
   remove: string[]; unused_own: string[]; download_gb: number; freed_gb: number; blocked: string | null; empty: boolean;
 };
 export type Suggestion = { name: string; modality: string; why: string; size_gb: number; replaces: string | null; replaces_managed: boolean };
-// Live research for models beyond the catalog: the orchestrator searches the web, LocalForge verifies every name.
+// Live research for models beyond the catalog: the orchestrator searches the web, Wednesday verifies every name.
 export type ResearchState = { running: boolean; progress: string; message: string; ok: boolean | null; suggestions: Suggestion[]; rejected: { name: string; reason: string }[]; adopted: { [model: string]: { ok: boolean; message: string } } };
 export type UpgradeState = { plan: UpgradePlan | null; result: { ok: boolean; message: string; n: number } | null; research: ResearchState };
 export type PullState = { name?: string; ctx: string; status: string; completed: number | null; total: number | null; done: boolean; ok?: boolean; message?: string; blocked?: boolean; cancelled?: boolean };
@@ -174,7 +174,7 @@ export type ChatState = {
   // pinned local/cloud override. delegateOptions is fetched lazily, per
   // modality, only when the "Change" picker for that row is opened.
   // Where the model choices come from: this project's own file
-  // (.localforge/models.json) or the user's defaults (none saved for it yet).
+  // (.wednesday/models.json) or the user's defaults (none saved for it yet).
   modelsSource: "project" | "defaults" | null;
   localModelTargets: { [modality: string]: LocalModelTarget };
   delegateOptions: { [modality: string]: DelegateOptions };
@@ -450,7 +450,7 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
     case "trust_required":
       return { ...state, trustRequired: String(ev.folder ?? "") };
     case "trust_result":
-      // A "no" ends the session -- the backend closes and localforge-exit
+      // A "no" ends the session -- the backend closes and wednesday-exit
       // (App.tsx) sets connected: false, so there's nothing to clear here
       // beyond the prompt itself.
       return { ...state, trustRequired: null, trustDeclined: !ev.trusted };

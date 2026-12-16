@@ -10,10 +10,10 @@ from unittest.mock import MagicMock, patch
 import httpx
 import pytest
 
-from localforge import cli_transport, content_blocks, local_transport
-from localforge.hardware import HardwareProfile
-from localforge.orchestrator import ImageNotSupportedError, RunStats
-import localforge.orchestrator as orch_module
+from wednesday import cli_transport, content_blocks, local_transport
+from wednesday.hardware import HardwareProfile
+from wednesday.orchestrator import ImageNotSupportedError, RunStats
+import wednesday.orchestrator as orch_module
 
 IMAGE = {"mime_type": "image/png", "data": "QUJD"}  # "ABC" base64
 

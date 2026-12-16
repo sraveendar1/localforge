@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# One-command install for localforge: installs uv if needed and installs the
-# localforge CLI globally via `uv tool install`. That's all -- choosing a
+# One-command install for wednesday: installs uv if needed and installs the
+# wednesday CLI globally via `uv tool install`. That's all -- choosing a
 # model, installing Ollama and downloading anything happens the first time
-# the user runs `localforge`, where they can see what's going on and skip
+# the user runs `wednesday`, where they can see what's going on and skip
 # what they don't want. (`./install.sh --setup` does it here instead.)
 # Works both from a local checkout and piped straight from GitHub
 # (curl ... | bash), in which case it clones the repo into
-# ~/.local/share/localforge/src first.
+# ~/.local/share/wednesday/src first.
 set -euo pipefail
 
 REPO_URL="https://github.com/sraveendar1/localforge.git"
-CLONE_DIR="$HOME/.local/share/localforge/src"
+CLONE_DIR="$HOME/.local/share/wednesday/src"
 
 RUN_SETUP=0
 for arg in "$@"; do
@@ -19,11 +19,11 @@ for arg in "$@"; do
     esac
 done
 
-echo "localforge installer — this will install:"
+echo "Wednesday installer — this will install:"
 if ! command -v uv >/dev/null 2>&1; then
     echo "  - uv (the Python tool installer — not currently installed)"
 fi
-echo "  - The localforge CLI tool itself"
+echo "  - The Wednesday CLI tool itself"
 if [ "$RUN_SETUP" = "1" ]; then
     if [ "$(uname -s)" = "Darwin" ] && ! command -v brew >/dev/null 2>&1; then
         echo "  - Homebrew (macOS package manager — not currently installed)"
@@ -35,7 +35,7 @@ if [ "$RUN_SETUP" = "1" ]; then
     echo "    (a real download, likely several GB — sizes shown before each pull)"
 else
     echo
-    echo "Nothing else yet: the first time you run 'localforge' it offers to install"
+    echo "Nothing else yet: the first time you run 'wednesday' it offers to install"
     echo "Ollama and set up a model, so you can see what it's doing and choose."
 fi
 echo
@@ -65,9 +65,9 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-.}")" 2>/dev/null && pwd || true)
 if [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/pyproject.toml" ]; then
     PROJECT_DIR="$SCRIPT_DIR"
 else
-    echo "Fetching localforge source from $REPO_URL..."
+    echo "Fetching wednesday source from $REPO_URL..."
     if ! command -v git >/dev/null 2>&1; then
-        echo "git is required to install localforge this way. Install git and re-run." >&2
+        echo "git is required to install wednesday this way. Install git and re-run." >&2
         exit 1
     fi
     if [ -d "$CLONE_DIR/.git" ]; then
@@ -94,7 +94,10 @@ if ! command -v uv >/dev/null 2>&1; then
     export PATH="$HOME/.local/bin:$PATH"
 fi
 
-echo "Installing localforge..."
+echo "Installing Wednesday..."
+# LocalForge was renamed Wednesday: an earlier install is the old tool name, and its `localforge`
+# command would clash with the alias the new one ships. Settings and projects carry over on first start.
+uv tool uninstall localforge >/dev/null 2>&1 || true
 uv tool install --reinstall "$PROJECT_DIR"
 
 if [ "$RUN_SETUP" = "1" ]; then
@@ -105,15 +108,15 @@ if [ "$RUN_SETUP" = "1" ]; then
     # prompts would hit EOF and abort. Falls back to inherited stdin when
     # there's no tty (non-interactive context).
     if [ "$HAVE_TTY" = "1" ]; then
-        "$HOME/.local/bin/localforge" setup < /dev/tty
+        "$HOME/.local/bin/wednesday" setup < /dev/tty
     else
-        "$HOME/.local/bin/localforge" setup
+        "$HOME/.local/bin/wednesday" setup
     fi
 fi
 
 echo
 # Print the "you're set up" panel and exit. stdin comes from /dev/null on
-# purpose: a bare `localforge` opens the interactive session whenever stdin
+# purpose: a bare `wednesday` opens the interactive session whenever stdin
 # is a terminal, which would leave the installer sitting in a prompt instead
-# of finishing. The panel tells the user to type `localforge` themselves.
-"$HOME/.local/bin/localforge" < /dev/null
+# of finishing. The panel tells the user to type `wednesday` themselves.
+"$HOME/.local/bin/wednesday" < /dev/null

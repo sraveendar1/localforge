@@ -1,8 +1,8 @@
 [package]
-name = "desktop"
-version = "20261210.3.0"
-description = "A Tauri App"
-authors = ["you"]
+name = "wednesday-desktop"
+version = "20261216.1.0"
+description = "Wednesday desktop app"
+authors = ["Sanjay Raveendar"]
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html

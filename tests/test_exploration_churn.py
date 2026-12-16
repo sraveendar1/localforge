@@ -15,8 +15,8 @@ been explored EXPLORE_REPEAT_THRESHOLD times with no real change in between.
 
 from unittest.mock import MagicMock, patch
 
-import localforge.orchestrator as orch
-from localforge.hardware import HardwareProfile
+import wednesday.orchestrator as orch
+from wednesday.hardware import HardwareProfile
 
 
 def _hw():

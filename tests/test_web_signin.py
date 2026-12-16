@@ -10,9 +10,9 @@ import time
 
 import pytest
 
-from localforge import cli_transport, config, trust
-from localforge.orchestrator import Conversation
-from localforge.serve import StdioServer
+from wednesday import cli_transport, config, trust
+from wednesday.orchestrator import Conversation
+from wednesday.serve import StdioServer
 
 URL = "https://claude.ai/oauth/authorize?code=true&client_id=abc&state=xyz"
 

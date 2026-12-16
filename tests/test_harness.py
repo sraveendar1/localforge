@@ -1,4 +1,4 @@
-"""localforge as a Claude-Code-like harness: project tools confined to the
+"""wednesday as a Claude-Code-like harness: project tools confined to the
 folder, local models writing files behind a diff + permission prompt, a
 conversation that persists across messages, structured tool arguments over
 the CLI transport, and session memory kept by a local model.
@@ -15,14 +15,14 @@ from unittest.mock import MagicMock, patch
 import pytest
 from typer.testing import CliRunner
 
-import localforge.cli as cli_module
-import localforge.orchestrator as orch
-from localforge import cli_transport, memory
-from localforge.catalog import ModelEntry
-from localforge.hardware import HardwareProfile
-from localforge.orchestrator import Conversation
-from localforge.tools import ActivityHooks, Dispatcher, _extract_file_content, build_tool_schemas
-from localforge.workspace import Workspace, WorkspaceError
+import wednesday.cli as cli_module
+import wednesday.orchestrator as orch
+from wednesday import cli_transport, memory
+from wednesday.catalog import ModelEntry
+from wednesday.hardware import HardwareProfile
+from wednesday.orchestrator import Conversation
+from wednesday.tools import ActivityHooks, Dispatcher, _extract_file_content, build_tool_schemas
+from wednesday.workspace import Workspace, WorkspaceError
 
 
 def _hw() -> HardwareProfile:
@@ -178,7 +178,7 @@ def test_snapshot_describes_the_project(project):
 def test_delegate_with_path_writes_the_local_models_file_after_approval(project):
     local = Local("Here you go:\n```python\ndef main():\n    return 42\n```\nHope that helps!")
     d = Dispatcher(_hw(), catalog=CATALOG, workspace=Workspace(project, _yes))
-    with patch.dict("localforge.tools.BACKENDS", {"stub": local}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": local}):
         out = d.dispatch("delegate_coding_task", {"instructions": "return 42", "path": "src/app.py"})
 
     assert (project / "src" / "app.py").read_text() == "def main():\n    return 42\n"
@@ -190,7 +190,7 @@ def test_delegate_with_path_writes_the_local_models_file_after_approval(project)
 
 def test_a_suspect_local_result_is_not_written(project):
     d = Dispatcher(_hw(), catalog=CATALOG, workspace=Workspace(project, _yes))
-    with patch.dict("localforge.tools.BACKENDS", {"stub": Local("")}):
+    with patch.dict("wednesday.tools.BACKENDS", {"stub": Local("")}):
         out = d.dispatch("delegate_coding_task", {"instructions": "x" * 100, "path": "new.py"})
     assert out.startswith("[WARNING:") and "Nothing was written" in out
     assert not (project / "new.py").exists()
@@ -314,7 +314,7 @@ def test_compaction_folds_old_turns_into_memory_and_saves_it(project, monkeypatc
     local = Local("## Goal\nbuild the thing")
     d = Dispatcher(_hw(), catalog=CATALOG, workspace=Workspace(project))
     conv = _long_conversation()
-    with patch.dict("localforge.memory.BACKENDS", {"stub": local}):
+    with patch.dict("wednesday.memory.BACKENDS", {"stub": local}):
         assert memory.compact(conv, d)
 
     assert conv.memory == "## Goal\nbuild the thing"
@@ -349,7 +349,7 @@ def test_run_compacts_automatically_when_history_is_large(project, monkeypatch):
 
 def test_memory_file_lives_in_the_project(project):
     path = memory.memory_file(project)
-    assert path == project.resolve() / ".localforge" / "session.md"
+    assert path == project.resolve() / ".wednesday" / "session.md"
     assert memory.memory_dir(project) == path.parent / "memory"
 
 
@@ -415,8 +415,8 @@ def test_clear_starts_a_fresh_conversation(fresh_session, project, monkeypatch, 
 
 def test_run_answer_is_rendered_as_markdown(fresh_session, monkeypatch, tmp_path):
     monkeypatch.setattr(cli_module.config, "CONFIG_FILE", tmp_path / "config.env")
-    monkeypatch.delenv("LOCALFORGE_AUTH_METHOD", raising=False)
-    from localforge.orchestrator import RunResult, RunStats
+    monkeypatch.delenv("WEDNESDAY_AUTH_METHOD", raising=False)
+    from wednesday.orchestrator import RunResult, RunStats
 
     with patch.object(cli_module, "run_orchestrator", return_value=RunResult("## Done\n- **one**", RunStats())):
         out = CliRunner().invoke(cli_module.app, ["run", "t", "-m", "gpt-5"]).output
@@ -427,8 +427,8 @@ def test_run_answer_is_rendered_as_markdown(fresh_session, monkeypatch, tmp_path
 
 
 CHOICES = [
-    ("ollama/qwen2.5:7b", "ollama/qwen2.5:7b  (local)", {"LOCALFORGE_AUTH_METHOD": "local", "LOCALFORGE_FRONTIER_PROVIDER": "local"}),
-    ("claude-opus-5", "claude-opus-5  (your `claude` login)", {"LOCALFORGE_AUTH_METHOD": "cli_login", "LOCALFORGE_FRONTIER_PROVIDER": "anthropic"}),
+    ("ollama/qwen2.5:7b", "ollama/qwen2.5:7b  (local)", {"WEDNESDAY_AUTH_METHOD": "local", "WEDNESDAY_FRONTIER_PROVIDER": "local"}),
+    ("claude-opus-5", "claude-opus-5  (your `claude` login)", {"WEDNESDAY_AUTH_METHOD": "cli_login", "WEDNESDAY_FRONTIER_PROVIDER": "anthropic"}),
 ]
 
 
@@ -458,9 +458,9 @@ def picker(fresh_session, monkeypatch):
 def test_resuming_offers_to_keep_the_last_orchestrator(picker, monkeypatch, capsys):
     """Reported: resuming showed the whole model list instead of asking
     whether to keep the current orchestrator."""
-    monkeypatch.setenv("LOCALFORGE_FRONTIER_MODEL", "claude-opus-5")
-    monkeypatch.setenv("LOCALFORGE_AUTH_METHOD", "cli_login")
-    monkeypatch.setenv("LOCALFORGE_FRONTIER_PROVIDER", "anthropic")
+    monkeypatch.setenv("WEDNESDAY_FRONTIER_MODEL", "claude-opus-5")
+    monkeypatch.setenv("WEDNESDAY_AUTH_METHOD", "cli_login")
+    monkeypatch.setenv("WEDNESDAY_FRONTIER_PROVIDER", "anthropic")
     assert picker(["", "1"]) is True  # Enter alone picks nothing
     assert picker.prompts == ["Choose (1-2): ", "Choose (1-2): "]  # never the long list
     out = capsys.readouterr().out
@@ -470,32 +470,32 @@ def test_resuming_offers_to_keep_the_last_orchestrator(picker, monkeypatch, caps
 
 
 def test_choosing_a_different_one_shows_the_list(picker, monkeypatch, capsys):
-    monkeypatch.setenv("LOCALFORGE_FRONTIER_MODEL", "claude-opus-5")
+    monkeypatch.setenv("WEDNESDAY_FRONTIER_MODEL", "claude-opus-5")
     assert picker(["2", "9", "1"]) is True  # out-of-range re-asks
     out = capsys.readouterr().out
     assert "Which model should orchestrate this session?" in out and "(last used)" in out
     saved = cli_module.config.CONFIG_FILE.read_text()
-    assert "LOCALFORGE_FRONTIER_MODEL=ollama/qwen2.5:7b" in saved and "LOCALFORGE_AUTH_METHOD=local" in saved
+    assert "WEDNESDAY_FRONTIER_MODEL=ollama/qwen2.5:7b" in saved and "WEDNESDAY_AUTH_METHOD=local" in saved
 
 
 def test_a_deleted_local_orchestrator_goes_straight_to_the_list(picker, monkeypatch, capsys):
-    monkeypatch.setenv("LOCALFORGE_FRONTIER_MODEL", "ollama/gemma3:4b")  # no longer downloaded
+    monkeypatch.setenv("WEDNESDAY_FRONTIER_MODEL", "ollama/gemma3:4b")  # no longer downloaded
     assert picker(["2"]) is True
     out = capsys.readouterr().out
     assert "ollama/gemma3:4b from last time isn't available here any more" in out
     assert "Keep using it" not in out
-    assert "LOCALFORGE_FRONTIER_MODEL=claude-opus-5" in cli_module.config.CONFIG_FILE.read_text()
+    assert "WEDNESDAY_FRONTIER_MODEL=claude-opus-5" in cli_module.config.CONFIG_FILE.read_text()
 
 
 def test_first_ever_session_shows_the_list(picker, monkeypatch, capsys):
-    monkeypatch.delenv("LOCALFORGE_FRONTIER_MODEL", raising=False)
+    monkeypatch.delenv("WEDNESDAY_FRONTIER_MODEL", raising=False)
     assert picker(["1"]) is True
     out = capsys.readouterr().out
     assert "Keep using it" not in out and "Which model should orchestrate" in out
 
 
 def test_a_custom_cloud_model_with_its_login_counts_as_usable(picker, monkeypatch):
-    monkeypatch.setenv("LOCALFORGE_FRONTIER_MODEL", "claude-some-future-model")
+    monkeypatch.setenv("WEDNESDAY_FRONTIER_MODEL", "claude-some-future-model")
     assert cli_module._current_is_usable("claude-some-future-model", CHOICES) is True
     monkeypatch.setattr(cli_module.cli_transport, "available", lambda p: False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
@@ -514,7 +514,7 @@ def test_backing_out_of_the_start_picker_ends_the_session(fresh_session, monkeyp
 
 
 def test_repl_runs_the_start_picker_and_saves_memory_on_exit(monkeypatch):
-    from localforge import repl
+    from wednesday import repl
 
     events = []
     console = MagicMock()
@@ -530,7 +530,7 @@ def test_exit_folds_the_session_into_memory(fresh_session, project, monkeypatch)
     fresh_session.root = project
     local = Local("## Goal\nbuild x")
     monkeypatch.setattr(cli_module, "_memory_dispatcher", lambda hooks=None: Dispatcher(_hw(), catalog=CATALOG, installed={"talker"}, hooks=hooks))
-    with patch.dict("localforge.memory.BACKENDS", {"stub": local}):
+    with patch.dict("wednesday.memory.BACKENDS", {"stub": local}):
         cli_module._save_memory_at_exit()
     assert memory.load(project) == "## Goal\nbuild x"
     assert "build x" in local.prompts[0]

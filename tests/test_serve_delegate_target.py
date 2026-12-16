@@ -7,9 +7,9 @@ LLMs panel.
 """
 import io
 
-from localforge import delegate_target as dt
-from localforge import trust
-from localforge.serve import StdioServer
+from wednesday import delegate_target as dt
+from wednesday import trust
+from wednesday.serve import StdioServer
 
 
 def make_server(tmp_path, **kwargs):
@@ -43,7 +43,7 @@ def test_bare_advanced_model_chat_command_lists_every_task_type(tmp_path):
 
 
 def test_advanced_model_chat_command_pins_a_real_model(tmp_path):
-    from localforge.catalog import load_catalog
+    from wednesday.catalog import load_catalog
 
     a_coding_model = next(m.name for m in load_catalog() if m.modality == "coding")
     server, out = make_server(tmp_path)
@@ -104,7 +104,7 @@ def test_delegate_options_excludes_a_provider_with_no_key_or_cli(tmp_path, monke
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    from localforge import serve as serve_module
+    from wednesday import serve as serve_module
 
     monkeypatch.setattr(serve_module.cli_transport, "available", lambda provider: False)
     server, out = make_server(tmp_path)
@@ -114,7 +114,7 @@ def test_delegate_options_excludes_a_provider_with_no_key_or_cli(tmp_path, monke
 
 
 def test_set_delegate_target_pins_a_local_model(tmp_path):
-    from localforge.catalog import load_catalog
+    from wednesday.catalog import load_catalog
 
     a_docs_model = next(m.name for m in load_catalog() if m.modality == "docs")
     server, out = make_server(tmp_path)
@@ -132,7 +132,7 @@ def test_set_delegate_target_pins_a_cloud_target(tmp_path, monkeypatch):
 
 
 def test_set_delegate_target_clears_back_to_auto(tmp_path):
-    from localforge.catalog import load_catalog
+    from wednesday.catalog import load_catalog
 
     a_coding_model = next(m.name for m in load_catalog() if m.modality == "coding")
     server, out = make_server(tmp_path)
