@@ -50,7 +50,7 @@ npm run tauri build   # a real installable app (.dmg / .AppImage / .msi / ...)
 - `src-tauri/` — the thin Rust shell (`src/lib.rs`): three commands
   (`start_session`, `send_message`, `stop_session`) that spawn/feed/kill the
   `wednesday serve --stdio` child process and forward its stdout lines to
-  the frontend as `localforge-event`. It has no protocol knowledge of its
+  the frontend as `wednesday-event`. It has no protocol knowledge of its
   own — every message is passed through as an opaque JSON string.
 
 See [`docs/desktop_parity.md`](../docs/desktop_parity.md) in the repo root

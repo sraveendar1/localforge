@@ -8,7 +8,7 @@
 
 - **Languages and Frameworks**: Built with Python (3.12), using Typer for command-line interfaces, Litellm for interacting with models, Rich for rich text formatting, Pydantic for data model definitions, and Psutil for OS detection.
 - **Key Dependencies**: `litellm>=1.50.0`, `psutil>=6.0.0`, `typer>=0.12.0`, `rich>=13.7.0`, `pyyaml>=6.0.0`, `httpx>=0.27.0`, `pydantic>=2.7.0`, `python-dotenv>=1.0.0`, `prompt-toolkit>=3.0`.
-- **Entry Points**: The main entry point is `wednesday.cli:app`, which uses the `app` function from `localforge/cli.py` and passes a `ctx` argument.
+- **Entry Points**: The main entry point is `wednesday.cli:app`, which uses the `app` function from `wednesday/cli.py` and passes a `ctx` argument.
 
 ## Layout
 
