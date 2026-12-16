@@ -6,6 +6,8 @@ JSON; everything else goes to stderr.
 """
 from __future__ import annotations
 
+import base64
+
 import dataclasses, json, os, re, shutil, sys, threading, uuid
 from pathlib import Path
 from typing import IO, TYPE_CHECKING, Callable, List, Optional
@@ -869,6 +871,13 @@ def classify_midrun(text: str, has_image: bool = False) -> str:
         return "queue"
     return "note"
 
+
+def _desktop_stop(on: bool) -> None:
+    """Stop also stops desktop control before its next input (computer.STOP); a new task clears it."""
+    from wednesday import computer
+
+    (computer.STOP.set if on else computer.STOP.clear)()
+
 class StdioServer:
     def __init__(self, root: Path, frontier_model: str, cli_provider: str | None = None,
                  out: IO[str] | None = None, inp: IO[str] | None = None,
@@ -957,12 +966,10 @@ class StdioServer:
     def approve(self, kind, title, detail) -> bool:
         if self._cancel.is_set():
             return False
-        if approvals.god_mode():  # "dangerously skip permissions": everything, for this session only
-            self.emit("approval_auto", kind=kind, title=title, detail=detail, god=True)
-            return True
-        # deletes and pushes are always asked about, whatever auto-approve or "always allow" says
-        if kind not in ("delete", "push") and (self.auto_approve or kind in self.always_allow):
-            self.emit("approval_auto", kind=kind, title=title, detail=detail)
+        preview = approvals.take_preview()
+        # GodMode skips everything but input into other apps; deletes and pushes skip only in GodMode
+        if approvals.skips_asking(kind, self.auto_approve, self.always_allow, always_ask=("delete", "push")):
+            self.emit("approval_auto", kind=kind, title=title, detail=detail, god=approvals.god_mode())
             return True
         request_id = uuid.uuid4().hex
         event = threading.Event()
@@ -970,7 +977,9 @@ class StdioServer:
         with self._pending_lock:
             self._pending[request_id] = (event, holder)
             self._pending_info[request_id] = (kind, title, detail)
-        self.emit("approval_request", id=request_id, kind=kind, title=title, detail=detail)
+        extra = {"preview": "data:image/png;base64," + base64.b64encode(preview).decode()} if preview else {}
+        self.emit("approval_request", id=request_id, kind=kind, title=title, detail=detail,
+                  always_ok=approvals.may_always_allow(kind), **extra)
         event.wait()
         with self._pending_lock:
             self._pending.pop(request_id, None)
@@ -978,7 +987,7 @@ class StdioServer:
         if self._cancel.is_set():
             return False
         if holder[0] == "always":
-            if kind != "delete":
+            if approvals.may_always_allow(kind):
                 self.always_allow.add(kind)
             return True
         return holder[0] == "approve"
@@ -1272,12 +1281,14 @@ class StdioServer:
             next_text, next_image = self._queue.pop(0)
         self._emit_queue()
         self._cancel.clear()
+        _desktop_stop(False)
         self.emit("run_started", text=next_text)
         self._worker = threading.Thread(target=self._run_turn, args=(next_text, next_image), daemon=True)
         self._worker.start()
 
     def _begin_run(self, text: str, image: dict | None = None) -> None:
         self._cancel.clear()
+        _desktop_stop(False)
         self.emit("run_started", text=text)
         self._worker = threading.Thread(target=self._run_turn, args=(text, image), daemon=True)
         self._worker.start()
@@ -1652,6 +1663,8 @@ class StdioServer:
                     threading.Thread(target=self._start_branch, args=(arg.strip(),), daemon=True).start()
                 elif cmd == "/godmode":
                     self.handle_godmode_command(arg)
+                elif cmd == "/control":
+                    self.handle_control_command(arg)
                 elif cmd in ("/push", "/commit"):
                     self.handle_push_command(arg)
                 elif cmd == "/pull":
@@ -1700,6 +1713,17 @@ class StdioServer:
                 self.emit("plan_cancelled")
                 self.emit("system_text", text="Plan dropped. Nothing was changed.")
                 self._start_next_queued()
+        elif message_type == "desktop_status_request":
+            threading.Thread(target=self._emit_desktop_status, daemon=True).start()
+        elif message_type == "desktop_set":
+            self.handle_control_command("on" if message.get("enabled") else "off", say=False)
+        elif message_type == "desktop_permission":
+            from wednesday import computer
+
+            which = str(message.get("which", ""))
+            if which in ("accessibility", "screen_recording"):
+                computer.request_permission(which)
+            self._emit_desktop_status()
         elif message_type == "queue_to_note":
             self._queue_to_note(message.get("index"))
         elif message_type == "memory_list":
@@ -1980,6 +2004,7 @@ class StdioServer:
     def handle_stop_command(self, say: bool = False):
         was_busy = self.busy
         self._cancel.set()
+        _desktop_stop(True)
         with self._queue_lock:
             self._queue.clear()
         self._decline_all_pending()
@@ -3111,6 +3136,7 @@ class StdioServer:
             self.emit("error", message="A run is already in progress.")
         else:
             self._cancel.clear()
+            _desktop_stop(False)
             self.emit("run_started", text=arg.strip())
             self._worker = threading.Thread(target=self._run_turn, args=(arg.strip(),), daemon=True)
             self._worker.start()
@@ -3153,6 +3179,7 @@ class StdioServer:
             {"name": "/branch <name>", "description": "Create a branch (or switch to one) and work on it, so main isn't touched"},
             {"name": "/btw <question>", "description": "Ask your General model a side question; a running task keeps going"},
             {"name": "/godmode on|off", "description": "Skip every permission prompt for this session (dangerous: deletes and pushes too)"},
+            {"name": "/control on|off", "description": "Let Wednesday work this computer's apps (every click and typing is still asked about)"},
         ]
         self.emit("command_help", commands=commands)
 
@@ -3231,12 +3258,50 @@ class StdioServer:
         if arg:
             approvals.set_god_mode(arg == "on")
             if arg == "on" and self._pending:
-                for request_id in list(self._pending):
-                    self._resolve(request_id, "approve")
+                with self._pending_lock:
+                    waiting = [(rid, info[0]) for rid, info in self._pending_info.items()]
+                for request_id, kind in waiting:
+                    if kind not in approvals.ALWAYS_ASKED:  # a desktop click still waits for the person
+                        self._resolve(request_id, "approve")
         on = approvals.god_mode()
         self.emit("god_mode", enabled=on)
         self.emit("system_text", text=approvals.GOD_WARNING if on else
                   "GodMode is off: changes, commands, deletes and pushes are asked about again (Auto-approve still applies if it's on).")
+
+    def handle_control_command(self, arg: str = "", say: bool = True):
+        """/control [on|off]: let Wednesday work this computer's desktop (see computer/). Saved for this
+        user, off by default. Bare: say whether it's on and what it still needs."""
+        from wednesday import computer
+
+        arg = arg.strip().lower()
+        if arg not in ("", "on", "off", "status"):
+            self.emit("error", message="Usage: /control on, /control off, or /control to see where it stands.")
+            return
+        if arg in ("on", "off"):
+            if arg == "on" and not computer.supported():
+                self.emit("system_text", text="Desktop control works on macOS so far; Windows and Linux come later.")
+                self._emit_desktop_status()
+                return
+            computer.set_enabled(arg == "on")
+        info = self._emit_desktop_status()
+        if not say:
+            return
+        if not info["enabled"]:
+            self.emit("system_text", text="Desktop control is off. /control on lets Wednesday open apps, look at the "
+                                          "front window, scroll, and -- each time you allow it -- click and type there.")
+        elif info.get("problem"):
+            self.emit("system_text", text=f"Desktop control is on, but: {info['problem']}")
+        else:
+            self.emit("system_text", text="Desktop control is on. Ask for things like “open Safari and search for pink "
+                                          "cameras”. Every click, typed text and shortcut is shown to you first (Allow once), "
+                                          "even in GodMode; Stop, or moving the mouse, stops it.")
+
+    def _emit_desktop_status(self) -> dict:
+        from wednesday import computer
+
+        info = computer.status()
+        self.emit("desktop_status", **info)
+        return info
 
     def handle_plan_command(self, arg: str):
         arg = arg.strip().lower()
@@ -3289,6 +3354,7 @@ class StdioServer:
 
     def close(self) -> None:
         self._cancel.set()
+        _desktop_stop(True)
         self._decline_all_pending()
         if self._worker is not None:
             self._worker.join(timeout=5)

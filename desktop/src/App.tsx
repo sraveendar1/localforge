@@ -690,7 +690,7 @@ function App() {
       {upgradesOpen && <UpgradesDialog upgrade={chat.upgrade} pulls={chat.pulls} connected={chat.connected} onUpgrade={onUpgrade} onClose={() => setUpgradesOpen(false)}
         installed={chat.installedModels} deleteResult={chat.deleteResult} taskRunning={chat.running}
         onRefreshInstalled={() => send({ type: "installed_models_request" })} onRemove={name => send({ type: "delete_model", model: name })} />}
-      {connectorsOpen && <ConnectorsDialog items={chat.connectors} result={chat.connectorResult} send={send} running={chat.running} repos={chat.githubRepos} onClose={() => setConnectorsOpen(false)} />}
+      {connectorsOpen && <ConnectorsDialog items={chat.connectors} result={chat.connectorResult} send={send} running={chat.running} repos={chat.githubRepos} desktop={chat.desktop} onClose={() => setConnectorsOpen(false)} />}
       {chat.signinLink && (
         <div className="fixed left-1/2 top-16 z-[70] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 shadow-lg" role="dialog" aria-label="Signing in">
           <SignInLink link={chat.signinLink} send={send} />

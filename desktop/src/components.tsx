@@ -82,10 +82,12 @@ export function ApprovalPanel({ approvals, onDecide }: { approvals: Approval[]; 
         <span className="ml-2 rounded-sm border border-mx-amber bg-mx-bg px-1.5 py-0.5 text-xs text-mx-amber">{a.kind}</span>
         {approvals.length > 1 && <span className="text-xs text-mx-muted ml-auto">+{approvals.length - 1} more pending</span>}
       </div>
-      {a.detail && <div className="mt-2"><DiffView text={a.detail} /></div>}
+      {a.kind === "desktop_input" && <div className="mt-1 text-xs text-mx-muted">Wednesday will do this in another app on your computer. It's asked every time, even in GodMode. Stop, or moving the mouse, cancels it.</div>}
+      {a.preview && <img src={a.preview} alt="The area this will affect" className="mt-2 max-h-56 rounded-sm border border-mx-dim" data-testid="approval-preview" />}
+      {a.detail && <div className="mt-2">{a.kind === "desktop_input" ? <pre className="whitespace-pre-wrap text-sm text-mx-green">{a.detail}</pre> : <DiffView text={a.detail} />}</div>}
       <div className="mt-3 flex gap-2">
-        <button onClick={() => onDecide(a.id, "approve")} className="rounded-sm border border-mx-mid bg-transparent px-3 py-1 text-sm text-mx-green hover:border-mx-bright hover:text-mx-bright">Approve</button>
-        {a.kind !== "delete" && a.kind !== "push" && <button onClick={() => onDecide(a.id, "always")} className="rounded-sm border border-mx-dim bg-transparent px-3 py-1 text-sm text-mx-mid hover:border-mx-mid hover:text-mx-bright">Always allow</button>}
+        <button onClick={() => onDecide(a.id, "approve")} className="rounded-sm border border-mx-mid bg-transparent px-3 py-1 text-sm text-mx-green hover:border-mx-bright hover:text-mx-bright">{a.kind === "desktop_input" ? "Allow once" : "Approve"}</button>
+        {a.kind !== "delete" && a.kind !== "push" && a.alwaysOk !== false && <button onClick={() => onDecide(a.id, "always")} className="rounded-sm border border-mx-dim bg-transparent px-3 py-1 text-sm text-mx-mid hover:border-mx-mid hover:text-mx-bright">Always allow</button>}
         <button onClick={() => onDecide(a.id, "decline")} className="rounded-sm border border-mx-red bg-transparent px-3 py-1 text-sm text-mx-red hover:border-mx-bright hover:text-mx-bright">Decline</button>
       </div>
     </div>

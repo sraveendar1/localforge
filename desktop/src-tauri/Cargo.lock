@@ -4424,7 +4424,7 @@ dependencies = [
 
 [[package]]
 name = "wednesday-desktop"
-version = "20261216.1.0"
+version = "20261216.2.0"
 dependencies = [
  "serde",
  "serde_json",

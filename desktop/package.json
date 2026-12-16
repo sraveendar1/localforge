@@ -1,7 +1,7 @@
 {
   "name": "wednesday-desktop",
   "private": true,
-  "version": "20261216.1.0",
+  "version": "20261216.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",

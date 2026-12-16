@@ -22,6 +22,7 @@ export const SLASH_COMMANDS: { name: string; description: string }[] = [
   { name: "/branch", description: "Create a branch (or switch to one) and work on it" },
   { name: "/btw", description: "Ask your General model a side question while a task runs" },
   { name: "/godmode", description: "Skip every permission prompt for this session (on|off, dangerous)" },
+  { name: "/control", description: "Let Wednesday work this computer's apps (on|off; clicks and typing are always asked about)" },
 ];
 
 export function matchSlashCommands(input: string): { name: string; description: string }[] {

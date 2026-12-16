@@ -40,6 +40,8 @@ uv run --with pyinstaller pyinstaller --onefile --noconfirm --name wednesday \
   --hidden-import wednesday.backends.ollama \
   --hidden-import truststore \
   --hidden-import wednesday.backends.comfyui \
+  --hidden-import wednesday.computer.mac \
+  $( [ "$(uname -s)" = "Darwin" ] && echo "--collect-submodules ApplicationServices --collect-submodules Quartz --collect-submodules AppKit --hidden-import objc" ) \
   scripts/pyinstaller_entry.py
 
 DEST="$OUT_DIR/wednesday-$TARGET_TRIPLE$EXT"

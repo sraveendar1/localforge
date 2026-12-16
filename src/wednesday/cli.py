@@ -1522,7 +1522,8 @@ class _LiveActivity:
         to ask on, the change is refused and the orchestrator is told so.
         """
         self._stop_spinner()
-        if approvals.god_mode() or (kind != "push" and (_session.auto_approve or kind in _session.always_allow)):
+        approvals.take_preview()  # a terminal can't show the picture; the text says what will happen
+        if approvals.skips_asking(kind, _session.auto_approve, _session.always_allow):
             self._print_change(kind, title, detail)
             self._note_change(kind, True)
             return True
@@ -1541,7 +1542,8 @@ class _LiveActivity:
             if answer in ("n", "no"):
                 return False
             if answer in ("a", "always"):
-                _session.always_allow.add(kind)
+                if approvals.may_always_allow(kind):
+                    _session.always_allow.add(kind)
                 self._note_change(kind, True)
                 return True
 
@@ -1753,13 +1755,14 @@ class _BackgroundActivity(_LiveActivity):
             self.runner.state.waiting_for = ""
 
     def approve(self, kind: str, title: str, detail: str) -> bool:
-        if approvals.god_mode() or (kind != "push" and (_session.auto_approve or kind in _session.always_allow)):
+        approvals.take_preview()  # a terminal can't show the picture; the text says what will happen
+        if approvals.skips_asking(kind, _session.auto_approve, _session.always_allow):
             self._print_change(kind, title, detail)
             self._note_change(kind, True)
             return True
         self._print_change(kind, title, detail)
         answer = self.runner.ask(kind, title, detail)
-        if answer.always:
+        if answer.always and approvals.may_always_allow(kind):
             _session.always_allow.add(kind)
         self._note_change(kind, answer.allowed)
         return answer.allowed
@@ -3129,6 +3132,36 @@ def godmode(
         console.print(f"[error]⚠ {approvals.GOD_WARNING}[/error]")
     else:
         console.print("[success]GodMode is off[/success]: changes, commands, deletes and pushes are asked about.")
+
+
+@app.command("control")
+def control_command(
+    state: str = typer.Argument(None, help="on or off; omit to see where it stands."),
+) -> None:
+    """Let Wednesday work this computer's apps: look, open, scroll, and (each time you allow it) click and type."""
+    from wednesday import computer
+
+    if state in ("on", "off"):
+        if state == "on" and not computer.supported():
+            console.print("[warning]Desktop control works on macOS so far; Windows and Linux come later.[/warning]")
+            raise typer.Exit(1)
+        computer.set_enabled(state == "on")
+    elif state:
+        console.print("[error]Usage: /control on or /control off[/error]")
+        raise typer.Exit(1)
+    info = computer.status()
+    if not info["enabled"]:
+        console.print("Desktop control is [bold]off[/bold]. [accent]/control on[/accent] lets Wednesday open apps, look at the "
+                      "front window and scroll, and click or type there each time you allow it.")
+        return
+    console.print("Desktop control is [success]on[/success]. Every click, typed text and shortcut is shown to you first, even in GodMode.")
+    for name, ok in info["permissions"].items():
+        label = name.replace("_", " ").capitalize()
+        console.print(f"  {'[success]✓' if ok else '[error]✗'}[/] {label}")
+    if info.get("problem"):
+        console.print(f"[warning]{escape(info['problem'])}[/warning]")
+        if not info["permissions"].get("accessibility", True):
+            computer.request_permission("accessibility")
 
 
 def _record_usage(frontier_model: str, stats) -> None:

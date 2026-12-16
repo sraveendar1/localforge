@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import type { Connector, GitStatus, GithubRepo } from "./state";
+import { ThisComputerCard } from "./ThisComputer";
+import type { Connector, DesktopStatus, GitStatus, GithubRepo } from "./state";
 import { openLink } from "./RichText";
 
 type Result = { id: string; ok: boolean; message: string; n: number } | null;
@@ -122,7 +123,8 @@ function LinkRepo({ repos, busy, disabled, send, onLink }: {
 }
 
 // The Connectors dialog (opened from the top bar): connect an account once, then choose per project.
-export function ConnectorsDialog({ items, result, send, onClose, running, repos }: {
+export function ConnectorsDialog({ items, result, send, onClose, running, repos, desktop }: {
+  desktop?: DesktopStatus | null;
   items: Connector[]; result: (Result & { needsMerge?: boolean; branchOffer?: string; branchStarted?: boolean }) | null; send: (o: object) => void; onClose: () => void; running: boolean;
   repos?: { ok: boolean; repos: GithubRepo[]; message: string } | null;
 }) {
@@ -132,7 +134,7 @@ export function ConnectorsDialog({ items, result, send, onClose, running, repos 
   const [branch, setBranch] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState("");
-  useEffect(() => { send({ type: "connectors_request" }); /* eslint-disable-next-line */ }, []);
+  useEffect(() => { send({ type: "connectors_request" }); send({ type: "desktop_status_request" }); /* eslint-disable-next-line */ }, []);
   useEffect(() => { setBusy(""); if (result?.ok) setTokens({}); if (result?.branchOffer) setBranch(result.branchOffer); }, [result?.n]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
@@ -148,6 +150,7 @@ export function ConnectorsDialog({ items, result, send, onClose, running, repos 
           <button type="button" className="ml-auto text-mx-muted hover:text-mx-bright" onClick={onClose} aria-label="Close">✕</button>
         </div>
         <p className="mt-1 text-mx-mid">Connect an account once; switch it on only for the projects that should use it. Connectors are used by Wednesday only.</p>
+        <ThisComputerCard status={desktop ?? null} send={send} />
         {items.map(c => (
           <section key={c.id} className="mt-3 rounded-sm border border-mx-dim bg-mx-panel2 p-3" data-testid={`connector-${c.id}`}>
             <div className="flex items-center gap-2">

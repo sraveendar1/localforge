@@ -21,7 +21,10 @@ export type TaskSummary = {
 };
 export type Attention = { kind: string; title: string; detail: string; output: string; actions: { label: string; message: string }[] };
 export type Message = { role: "user" | "assistant" | "error" | "system" | "summary" | "attention"; text: string; items: Item[]; round?: number; imageDataUrl?: string; summary?: TaskSummary; detail?: string; plan?: boolean; attention?: Attention };
-export type Approval = { id: string; kind: string; title: string; detail: string };
+// preview: a picture of the area a desktop click or typing will affect; alwaysOk: false when "Always allow"
+// can't apply (deletes, desktop input).
+export type DesktopStatus = { supported: boolean; enabled: boolean; platform: string; permissions: Record<string, boolean>; problem: string | null };
+export type Approval = { id: string; kind: string; title: string; detail: string; preview?: string; alwaysOk?: boolean };
 export type Todo = { content: string; status: "pending" | "in_progress" | "completed" };
 export type Gpu = { name: string; vram_gb: number; backend: string };
 export type SystemStats = {
@@ -162,6 +165,7 @@ export type ChatState = {
   sessionCheck: { steps: { id: string; label: string; state: string; detail: string; fix: string }[]; ok: boolean; model: string } | null;
   signinNeeded: string;
   connectors: Connector[];
+  desktop: DesktopStatus | null; // desktop control (computer/): on/off, permissions, what's missing
   installedModels: { ok: boolean; message: string; models: InstalledModel[] } | null;
   deleteResult: { model: string; ok: boolean; message: string; n: number } | null;
   pushProposal: import("./PushReview").PushProposal | null;
@@ -247,6 +251,7 @@ export const initialState: ChatState = {
   autoSetup: null,
   signinNeeded: "",
   connectors: [],
+  desktop: null,
   installedModels: null,
   deleteResult: null,
   pushProposal: null,
@@ -514,7 +519,11 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
     case "todos_updated":
       return { ...state, todos: Array.isArray(ev.todos) ? ev.todos : [] };
     case "approval_request":
-      return { ...state, approvals: [...state.approvals, { id: String(ev.id), kind: String(ev.kind ?? ""), title: String(ev.title ?? ""), detail: String(ev.detail ?? "") }] };
+      return { ...state, approvals: [...state.approvals, {
+        id: String(ev.id), kind: String(ev.kind ?? ""), title: String(ev.title ?? ""), detail: String(ev.detail ?? ""),
+        preview: typeof ev.preview === "string" && ev.preview.startsWith("data:image/png;base64,") ? ev.preview : undefined,
+        alwaysOk: ev.always_ok !== false,
+      }] };
     case "approval_auto":
       return addItem(state, { kind: "note", text: `Auto-approved: ${ev.title}` });
     case "run_finished":
@@ -536,7 +545,7 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
     case "session_reset":
       // usageHistory and configuredModels are project-level, not session-level
       // (they don't reset when the conversation does -- the folder is unchanged).
-      return { ...initialState, version: state.version, upgrade: state.upgrade, decision: state.decision, connected: state.connected, signinNeeded: state.signinNeeded, connectors: state.connectors, backendStartedAt: state.backendStartedAt, model: state.model, autoApprove: state.autoApprove, godMode: state.godMode, streamOutput: state.streamOutput, usageHistory: state.usageHistory, configuredModels: state.configuredModels, orchestratorOptions: state.orchestratorOptions, setup: state.setup, pulls: state.pulls, wizard: state.wizard, budgets: state.budgets, localModelTargets: state.localModelTargets, modelsSource: state.modelsSource };
+      return { ...initialState, version: state.version, upgrade: state.upgrade, decision: state.decision, connected: state.connected, signinNeeded: state.signinNeeded, connectors: state.connectors, desktop: state.desktop, backendStartedAt: state.backendStartedAt, model: state.model, autoApprove: state.autoApprove, godMode: state.godMode, streamOutput: state.streamOutput, usageHistory: state.usageHistory, configuredModels: state.configuredModels, orchestratorOptions: state.orchestratorOptions, setup: state.setup, pulls: state.pulls, wizard: state.wizard, budgets: state.budgets, localModelTargets: state.localModelTargets, modelsSource: state.modelsSource };
     case "upgrade_plan":
       return { ...state, upgrade: { ...state.upgrade, plan: { upgrades: [], remove: [], unused_own: [], download_gb: 0, freed_gb: 0, blocked: null, empty: true, ...ev, ok: !!ev.ok } } };
     case "upgrade_result":
@@ -709,6 +718,12 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
       } };
     case "delete_result":
       return { ...state, deleteResult: { model: String(ev.model ?? ""), ok: !!ev.ok, message: String(ev.message ?? ""), n: (state.deleteResult?.n ?? 0) + 1 } };
+    case "desktop_status":
+      return { ...state, desktop: {
+        supported: !!ev.supported, enabled: !!ev.enabled, platform: String(ev.platform ?? ""),
+        permissions: (ev.permissions && typeof ev.permissions === "object") ? ev.permissions as Record<string, boolean> : {},
+        problem: ev.problem ? String(ev.problem) : null,
+      } };
     case "connectors":
       return { ...state, connectors: Array.isArray(ev.items) ? ev.items : [] };
     case "push_proposal":

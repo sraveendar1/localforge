@@ -145,6 +145,9 @@ class TaskRunner:
         if not self.busy:
             return False
         self.cancel_event.set()
+        from wednesday import computer
+
+        computer.STOP.set()  # desktop control stops before its next input too
         approval = self.approval
         if approval is not None:
             approval.allowed = False
@@ -176,6 +179,9 @@ class TaskRunner:
 
     def _begin(self, task: str) -> None:
         self.cancel_event.clear()
+        from wednesday import computer
+
+        computer.STOP.clear()
         self._notes.clear()
         self.state = TaskState(task=task, started=time.monotonic(), last_event=time.monotonic())
 

@@ -94,6 +94,12 @@ New module `desktop/` in the backend, one adapter per platform behind one interf
 - **Testing:** this development sandbox is headless Linux; macOS behaviour can only be checked on the
   owner's Mac, so each phase-2 build carries a short manual checklist.
 
+## Progress
+
+- Phase 1 (rename): done in 20261216.1.
+- Phase 2 (desktop control on macOS): built with every rule tested against a fake desktop; the macOS
+  driver still has to be tried on a real Mac (permissions, reading controls, clicking, typing).
+
 ## Order of work
 Phase 1 (rename) → phase 2 (macOS desktop core, fake-driver tests, then a manual checklist on the Mac)
 → 3 → 4 → 5 → 6. Each phase ships as its own version with release notes.

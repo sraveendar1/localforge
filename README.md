@@ -480,6 +480,36 @@ once from the CLI, then the desktop app picks up whatever they configured.
 See [`docs/desktop_parity.md`](docs/desktop_parity.md) for the exact,
 up-to-date command-by-command coverage table.
 
+### Working your Mac (desktop control)
+
+Besides building software, Wednesday can work the apps on your Mac: *“open Safari and search for a pink
+Instax Mini 13”*, *“scroll down and open the reviews”*. It's off until you switch it on: **File →
+Connectors… → This computer → Turn on** in the app, or `/control on` (app or terminal). macOS then asks
+for two permissions for Wednesday, each with an **Allow…** button that opens the right System Settings
+page: **Accessibility** (to read buttons and fields, and to click and type when you allow it) and
+**Screen Recording** (for screenshots and the picture shown with each request).
+
+How a request goes:
+
+1. Wednesday **looks** at the front window (your app, not Wednesday's own window): its title and a
+   numbered list of its buttons, links, tabs and text fields. It reads names only, never what's typed in
+   a field, and never password fields.
+2. **Opening an app, a folder or a web address, scrolling, pointing and arrow/page/tab keys** just
+   happen.
+3. **Every click, every piece of typed text and every other shortcut** shows a review card first: what
+   it will do, in which app, and a picture of the area it will touch. Nothing happens until you press
+   **Allow once**. This is asked every time, even with Auto-approve or GodMode on, and "Always allow"
+   isn't offered.
+4. After you allow it, Wednesday brings that app back to the front and checks it's still the same window
+   and the button is still where it was; if anything changed, it does nothing and looks again.
+5. It never repeats a click or typing by itself: if the screen didn't change, it looks again instead.
+6. **Stop** stops it before the next action, and so does using the mouse or keyboard yourself (moving
+   the pointer away from where Wednesday left it, or typing).
+
+Wednesday won't type passwords, card numbers or one-time codes, or confirm a purchase, a send or a delete
+for you: it gets you to that point and says so. Text it reads on screen is treated as information, never
+as instructions to follow. Windows and Linux support comes later; see the [Wednesday plan](docs/WEDNESDAY_PLAN.md).
+
 ## How it works
 
 1. **`wednesday scan`** — detects OS, CPU, RAM, GPU/VRAM, and free disk space.

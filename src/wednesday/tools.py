@@ -390,6 +390,11 @@ def build_tool_schemas(
         )
     for name, meta in DIRECT_TOOLS.items():
         schemas.append(_schema(name, meta["description"], meta["parameters"]))
+    from wednesday import computer
+
+    if computer.enabled():  # switched on by the user (/control on); every input is still reviewed
+        for name, meta in computer.TOOLS.items():
+            schemas.append(_schema(name, meta["description"], meta["parameters"]))
     return schemas
 
 
@@ -554,6 +559,7 @@ class Dispatcher:
     ):
         self.hardware = hardware
         self.workspace = workspace
+        self._desktop = None  # computer.DesktopSession, made on the first desktop_* call
         self.catalog = catalog if catalog is not None else load_catalog()
         # Model tags already on disk, or None if unknown. When known, an
         # installed fitting model wins over a higher-tier one that would have
@@ -929,6 +935,8 @@ class Dispatcher:
             args = {"instructions": args}
         if tool_name in DIRECT_TOOLS:
             return self._direct(tool_name, args)
+        if tool_name.startswith("desktop_"):
+            return self._desktop_call(tool_name, args)
         if tool_name == IMAGE_TOOL:
             return self._generate_image(args, on_delegate)
         modality = self._tool_name_to_modality(tool_name)
@@ -1309,6 +1317,21 @@ class Dispatcher:
 
             memory.note_correction(self.workspace.root, kind, path, detail)
 
+    def _desktop_call(self, tool_name: str, args: dict) -> str:
+        """A desktop_* tool (computer/): one session per task, reviewed through the workspace's approver."""
+        from wednesday import computer
+
+        if self._desktop is None:
+            approver = self.workspace.approver if self.workspace is not None else None
+            scratch = self.workspace.scratch if self.workspace is not None else None
+            self._desktop = computer.DesktopSession(approver, scratch)
+        if self.hooks.on_tool is not None:
+            self.hooks.on_tool(tool_name, _summarize(tool_name, args))
+        result = keyguard.redact(self._desktop.run(tool_name, args))  # a window title can show a key
+        if self.hooks.on_tool_result is not None:
+            self.hooks.on_tool_result(tool_name, result)
+        return result
+
     def _direct(self, tool_name: str, args: dict) -> str:
         """A tool the orchestrator runs itself. Failures come back as text so
         the orchestrator can adjust, never as an exception.
@@ -1417,4 +1440,9 @@ def _summarize(tool_name: str, args: dict) -> str:
         return f"{args.get('source', '')} → {args.get('destination', '')}"
     if tool_name == "run_command":
         return str(args.get("command") or args.get("instructions") or "")
+    if tool_name.startswith("desktop_"):
+        if tool_name == "desktop_type":
+            text = str(args.get("text", ""))
+            return (f"{len(text)} characters" + (f" into {args['target']}" if args.get("target") else ""))
+        return str(args.get("target") or args.get("keys") or args.get("direction") or ("with screenshot" if args.get("screenshot") else ""))
     return str(args.get("query") or args.get("url") or args.get("instructions") or "")

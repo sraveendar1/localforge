@@ -36,6 +36,7 @@ SLASH_HELP = """[bold]Commands:[/bold]
   /scratch          list this session's scratchpad (/scratch clear to empty it)
   /auto <on|off>    approve file changes and commands without asking
   /godmode <on|off>  skip EVERY permission prompt this session (deletes, pushes too)
+  /control <on|off>  let Wednesday work this computer's apps (clicks and typing always asked)
   /stream <on|off>  print local models' output in full while they write
   /why              explain what you're being asked to approve (or just ask in words)
   /model <id>       show or switch the orchestrator (a local Ollama model or a cloud one)

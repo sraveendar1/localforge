@@ -498,6 +498,10 @@ class Conversation:
             content += "\n\nProject brief (from the project itself; trust it over guesswork, and say so if it's wrong):\n" + self.brief
         if self.local_planner:
             content += LOCAL_PLANNER_NOTE
+        from wednesday import computer
+
+        if computer.enabled():
+            content += computer.SYSTEM_NOTE
         if self.plan_required:
             content += PLAN_FIRST
         if self.facts:

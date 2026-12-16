@@ -17,6 +17,10 @@ dependencies = [
     "python-dotenv>=1.0.0",
     "prompt-toolkit>=3.0",
     "truststore>=0.10.0",  # the OS keychain's certificates (company proxies, antivirus that inspects TLS)
+    # Desktop control on macOS (wednesday/computer/mac.py): Accessibility, Quartz events, NSWorkspace.
+    "pyobjc-framework-ApplicationServices>=10.0; sys_platform == 'darwin'",
+    "pyobjc-framework-Quartz>=10.0; sys_platform == 'darwin'",
+    "pyobjc-framework-Cocoa>=10.0; sys_platform == 'darwin'",
 ]
 
 [project.optional-dependencies]

@@ -24,6 +24,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import threading
 
 SMART_ENV = "WEDNESDAY_SMART_APPROVE"  # "on" (default): read-only by rules; "model": also ask the Decision model; "off"
 
@@ -135,7 +136,47 @@ def set_god_mode(on: bool) -> None:
     _god = bool(on)
 
 
+# --- Who may skip asking ------------------------------------------------------------------------
+
+# Input into another app (a click, typed text, a key combination): Opensky's rule, kept by the user's
+# choice, is that nothing approves it but a person, every time -- not GodMode, not Auto-approve, not
+# "always allow". One wrong click in someone's browser or mail can't be undone like a file change can.
+ALWAYS_ASKED = frozenset({"desktop_input"})
+
+
+def skips_asking(kind: str, auto: bool = False, always_allow=(), always_ask=("push",)) -> bool:
+    """Whether a request of this kind goes ahead without a prompt. One rule for the desktop app, the
+    terminal and background tasks: `always_ask` kinds (pushes; the app adds deletes) skip only in
+    GodMode, and ALWAYS_ASKED kinds never do."""
+    if kind in ALWAYS_ASKED:
+        return False
+    if _god:
+        return True
+    return kind not in always_ask and (auto or kind in always_allow)
+
+
+def may_always_allow(kind: str) -> bool:
+    """Whether "(a)lways allow" may cover this kind for the rest of the session."""
+    return kind not in ALWAYS_ASKED and kind != "delete"
+
+
+# A picture to show with the next request on this thread (the area a desktop click or typing will
+# affect). The approver can't take one as an argument without changing every caller, so it travels
+# beside the call: set just before asking, taken by the approver that shows it.
+_preview = threading.local()
+
+
+def attach_preview(png: bytes | None) -> None:
+    _preview.png = png
+
+
+def take_preview() -> bytes | None:
+    png, _preview.png = getattr(_preview, "png", None), None
+    return png
+
+
 GOD_WARNING = (
-    "GodMode is ON: every change, command, delete, push and download runs without asking, for this session. "
+    "GodMode is ON: every change, command, delete, push and download runs without asking, for this session "
+    "(clicks and typing in other apps are still asked about, every time). "
     "Only use it in a project you can afford to lose or have pushed somewhere safe. Turn it off with /godmode (or /godmode off)."
 )
