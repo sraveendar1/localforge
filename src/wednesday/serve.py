@@ -1665,6 +1665,8 @@ class StdioServer:
                     self.handle_godmode_command(arg)
                 elif cmd == "/control":
                     self.handle_control_command(arg)
+                elif cmd == "/listen":
+                    self.handle_listen_command(arg)
                 elif cmd in ("/push", "/commit"):
                     self.handle_push_command(arg)
                 elif cmd == "/pull":
@@ -3179,6 +3181,7 @@ class StdioServer:
             {"name": "/branch <name>", "description": "Create a branch (or switch to one) and work on it, so main isn't touched"},
             {"name": "/btw <question>", "description": "Ask your General model a side question; a running task keeps going"},
             {"name": "/godmode on|off", "description": "Skip every permission prompt for this session (dangerous: deletes and pushes too)"},
+            {"name": "/listen on|off", "description": "Listen mode: say “Hey Wednesday” and what you want; short replies are read aloud (desktop app)"},
             {"name": "/control on|off", "description": "Let Wednesday work this computer's apps (every click and typing is still asked about)"},
         ]
         self.emit("command_help", commands=commands)
@@ -3295,6 +3298,17 @@ class StdioServer:
             self.emit("system_text", text="Desktop control is on. Ask for things like “open Safari and search for pink "
                                           "cameras”. Every click, typed text and shortcut is shown to you first (Allow once), "
                                           "even in GodMode; Stop, or moving the mouse, stops it.")
+
+    def handle_listen_command(self, arg: str = ""):
+        """/listen on|off: listen mode lives in the app (the microphone is the window's); this tells it."""
+        arg = arg.strip().lower()
+        if arg not in ("on", "off"):
+            self.emit("system_text", text="Listen mode: /listen on (or say “listen mode on”), then say “Hey Wednesday” and "
+                                          "what you want. /listen off, “listen mode off”, or the Listening badge turns it off.")
+            return
+        self.emit("listen_mode", enabled=arg == "on")
+        self.emit("system_text", text="Listen mode on: say “Hey Wednesday”, then what you want. Approvals stay click-only."
+                  if arg == "on" else "Listen mode off.")
 
     def _emit_desktop_status(self) -> dict:
         from wednesday import computer

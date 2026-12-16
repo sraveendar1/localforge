@@ -480,6 +480,29 @@ once from the CLI, then the desktop app picks up whatever they configured.
 See [`docs/desktop_parity.md`](docs/desktop_parity.md) for the exact,
 up-to-date command-by-command coverage table.
 
+### Talking to Wednesday (listen mode)
+
+Two steps: open Wednesday, then click **🎙 Listen** in the top bar or say **“listen mode on”**. From then
+on, start each request with **“Hey Wednesday”**: *“Hey Wednesday, open Safari and search for pink
+cameras.”* What follows the wake word is sent by itself (it appears in the chat as if typed), and short
+replies are read aloud with the Mac's own voice (code and links are left out). Saying “Hey Wednesday”
+alone gets a “Yes?”, and the next thing you say is the request. Talk that doesn't start with the wake word
+is ignored.
+
+- **Stop a task:** “Hey Wednesday, stop”.
+- **Approvals stay click-only.** When Wednesday needs your OK it says so out loud, but you answer by
+  clicking **Allow once** or **Cancel**; “Hey Wednesday, allow it” is refused. A voice can be misheard,
+  or come from a video playing.
+- **Turn listen mode off:** say **“listen mode off”** (or “stop listening”), click the red **● Listening**
+  badge, or type `/listen off`. Wednesday then listens only for “listen mode on”, so the two steps work
+  by voice after the next launch too.
+- **Stop listening completely:** click the **✕** next to “Say “listen mode on”” in the top bar. The
+  microphone is then off until you click 🎙 Listen again, including after relaunching.
+
+The microphone is used only while the badge shows (macOS also shows its orange microphone dot). Speech is
+turned into text by the system's speech recognition, which macOS may do on Apple's servers depending on
+your settings. Listen mode needs the Microphone and Speech Recognition permissions for Wednesday.
+
 ### Working your Mac (desktop control)
 
 Besides building software, Wednesday can work the apps on your Mac: *“open Safari and search for a pink

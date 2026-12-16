@@ -165,7 +165,8 @@ export type ChatState = {
   sessionCheck: { steps: { id: string; label: string; state: string; detail: string; fix: string }[]; ok: boolean; model: string } | null;
   signinNeeded: string;
   connectors: Connector[];
-  desktop: DesktopStatus | null; // desktop control (computer/): on/off, permissions, what's missing
+  desktop: DesktopStatus | null;
+  listenRequest: { enabled: boolean; n: number } | null; // /listen on|off from the backend // desktop control (computer/): on/off, permissions, what's missing
   installedModels: { ok: boolean; message: string; models: InstalledModel[] } | null;
   deleteResult: { model: string; ok: boolean; message: string; n: number } | null;
   pushProposal: import("./PushReview").PushProposal | null;
@@ -252,6 +253,7 @@ export const initialState: ChatState = {
   signinNeeded: "",
   connectors: [],
   desktop: null,
+  listenRequest: null,
   installedModels: null,
   deleteResult: null,
   pushProposal: null,
@@ -718,6 +720,8 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
       } };
     case "delete_result":
       return { ...state, deleteResult: { model: String(ev.model ?? ""), ok: !!ev.ok, message: String(ev.message ?? ""), n: (state.deleteResult?.n ?? 0) + 1 } };
+    case "listen_mode":
+      return { ...state, listenRequest: { enabled: !!ev.enabled, n: (state.listenRequest?.n ?? 0) + 1 } };
     case "desktop_status":
       return { ...state, desktop: {
         supported: !!ev.supported, enabled: !!ev.enabled, platform: String(ev.platform ?? ""),

@@ -1,0 +1,192 @@
+// Listen mode: Wednesday listens for "Hey Wednesday", sends what follows by itself, and reads short replies
+// aloud. Two steps: open Wednesday, say "listen mode on" (or click the Listen button). Off again by saying
+// "listen mode off", clicking the badge, or /listen off. Approvals stay click-only (a voice can be misheard,
+// or come from a video playing). What a phrase means lives in listenMode.ts; this is the microphone part.
+//
+// At launch, once listen mode has been used, Wednesday listens only for "listen mode on" ("armed"), so the
+// two steps work by voice from then on; the badge's ✕ (or "Don't listen at launch") stops that.
+import { useCallback, useEffect, useRef, useState } from "react";
+import { parseHeard, isListenModeOn, speakable, VOICE_APPROVAL_REFUSED } from "./listenMode";
+
+export type ListenState = "off" | "armed" | "on" | "awaiting";
+const AT_LAUNCH = "wednesday.listenAtLaunch";
+const AWAIT_MS = 8000;  // after a bare "Hey Wednesday", how long the next phrase counts as the request
+
+type Recognizer = {
+  lang: string; continuous: boolean; interimResults: boolean;
+  start(): void; abort(): void;
+  onresult: ((e: any) => void) | null; onerror: ((e: any) => void) | null; onend: (() => void) | null;
+};
+
+function makeRecognizer(): Recognizer | null {
+  const w = window as any;
+  const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
+  return Ctor ? new Ctor() : null;
+}
+
+function load(key: string): boolean {
+  try { return localStorage.getItem(key) === "1"; } catch { return false; }
+}
+function save(key: string, on: boolean) {
+  try { if (on) localStorage.setItem(key, "1"); else localStorage.removeItem(key); } catch { /* not remembered */ }
+}
+
+export type Listen = {
+  state: ListenState;
+  error: string;
+  atLaunch: boolean;
+  setOn: (on: boolean) => void;
+  stopAtLaunch: () => void;
+  speak: (text: string) => void;
+};
+
+export function useListenMode({ onCommand, onStop }: { onCommand: (text: string) => void; onStop: () => void }): Listen {
+  const [state, setState] = useState<ListenState>(() => (load(AT_LAUNCH) && makeRecognizer() ? "armed" : "off"));
+  const [error, setError] = useState("");
+  const [atLaunch, setAtLaunch] = useState(() => load(AT_LAUNCH));
+  const stateRef = useRef(state);
+  const recRef = useRef<Recognizer | null>(null);
+  const speakingRef = useRef(false);
+  const endsRef = useRef<number[]>([]);
+  const awaitTimer = useRef<number | undefined>(undefined);
+  const handlers = useRef({ onCommand, onStop });
+  handlers.current = { onCommand, onStop };
+
+  const go = useCallback((next: ListenState) => { stateRef.current = next; setState(next); }, []);
+
+  const speak = useCallback((text: string) => {
+    const line = speakable(text);
+    const synth = (window as any).speechSynthesis as SpeechSynthesis | undefined;
+    if (!line || !synth) return;
+    speakingRef.current = true;
+    recRef.current?.abort();  // don't hear ourselves; onend restarts once speaking is done
+    const done = () => { speakingRef.current = false; start(); };
+    try {
+      synth.cancel();
+      const u = new SpeechSynthesisUtterance(line);
+      u.onend = u.onerror = done;
+      synth.speak(u);
+    } catch {
+      done();  // no voice available: the reply is on screen anyway; keep listening
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const heard = useCallback((phrase: string) => {
+    const now = stateRef.current;
+    if (now === "armed") {  // at launch only "listen mode on" does anything
+      if (isListenModeOn(phrase)) { go("on"); speak("Listening. Say Hey Wednesday, then what you want."); }
+      return;
+    }
+    const meaning = parseHeard(phrase, now === "awaiting");
+    if (meaning.kind !== "wake" && now === "awaiting") { window.clearTimeout(awaitTimer.current); go("on"); }
+    switch (meaning.kind) {
+      case "off": go(load(AT_LAUNCH) ? "armed" : "off"); speak("Listen mode off."); return;
+      case "on": speak("Listen mode is already on."); return;
+      case "stop": handlers.current.onStop(); speak("Stopping."); return;
+      case "approve_by_voice": speak(VOICE_APPROVAL_REFUSED); return;
+      case "wake":
+        go("awaiting");
+        window.clearTimeout(awaitTimer.current);
+        awaitTimer.current = window.setTimeout(() => { if (stateRef.current === "awaiting") go("on"); }, AWAIT_MS);
+        speak("Yes?");
+        return;
+      case "command": handlers.current.onCommand(meaning.text); return;
+      default: return;
+    }
+  }, [go, speak]);
+
+  const start = useCallback(() => {
+    if (!mounted.current || stateRef.current === "off" || speakingRef.current || recRef.current) return;
+    const r = makeRecognizer();
+    if (!r) { setError("Voice isn't available in this window. Use the system's dictation (press Fn twice) instead."); go("off"); return; }
+    r.lang = navigator.language || "en-US";
+    r.continuous = true;
+    r.interimResults = false;
+    r.onresult = (e: any) => {
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) heard(String(e.results[i][0]?.transcript ?? ""));
+      }
+    };
+    r.onerror = (e: any) => {
+      if (e?.error === "not-allowed" || e?.error === "service-not-allowed") {
+        setError("Wednesday isn't allowed to use the microphone or speech recognition. Allow it in System Settings → Privacy & Security (Microphone and Speech Recognition), then turn listen mode on again.");
+        go("off");
+      }
+    };
+    r.onend = () => {
+      if (recRef.current === r) recRef.current = null;
+      if (!mounted.current || stateRef.current === "off" || speakingRef.current) return;
+      // The recognizer stops after a pause: start again. Three ends within 1.5s means it can't run here.
+      const now = Date.now();
+      endsRef.current = [...endsRef.current.filter(t => now - t < 1500), now];
+      if (endsRef.current.length >= 3) { setError("Voice keeps stopping in this window; listen mode was switched off."); go("off"); return; }
+      window.setTimeout(start, 150);
+    };
+    recRef.current = r;
+    try { r.start(); } catch { recRef.current = null; }
+  }, [go, heard]);
+
+  useEffect(() => {
+    if (state === "off") { recRef.current?.abort(); recRef.current = null; return; }
+    start();
+  }, [state, start]);
+  // Unmounting stops the microphone without changing the chosen state (React may unmount and mount again).
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    if (stateRef.current !== "off") start();
+    return () => { mounted.current = false; const r = recRef.current; recRef.current = null; r?.abort(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const setOn = useCallback((on: boolean) => {
+    setError("");
+    if (on) {
+      if (!makeRecognizer()) { setError("Voice isn't available in this window. Use the system's dictation (press Fn twice) instead."); return; }
+      save(AT_LAUNCH, true); setAtLaunch(true);  // from now on, "listen mode on" works right after launch
+      go("on");
+      speak("Listening. Say Hey Wednesday, then what you want.");
+    } else {
+      go(load(AT_LAUNCH) ? "armed" : "off");
+      speak("Listen mode off.");
+    }
+  }, [go, speak]);
+
+  const stopAtLaunch = useCallback(() => {
+    save(AT_LAUNCH, false); setAtLaunch(false);
+    if (stateRef.current === "armed") go("off");
+  }, [go]);
+
+  return { state, error, atLaunch, setOn, stopAtLaunch, speak };
+}
+
+export function ListenBadge({ listen }: { listen: Listen }) {
+  const base = "shrink-0 rounded-sm border px-2 py-0.5 text-sm ";
+  if (listen.state === "on" || listen.state === "awaiting") {
+    return (
+      <button data-testid="listen-badge" className={base + "border-mx-green bg-mx-panel2 text-mx-bright"} onClick={() => listen.setOn(false)}
+        title="Listen mode is on: say “Hey Wednesday”, then what you want. Click (or say “listen mode off”) to stop listening.">
+        <span className="text-mx-red">●</span> {listen.state === "awaiting" ? "Yes?…" : "Listening"}
+      </button>
+    );
+  }
+  if (listen.state === "armed") {
+    return (
+      <span className="flex shrink-0 items-center gap-1" data-testid="listen-armed">
+        <button className={base + "border-mx-dim bg-mx-panel2 text-mx-muted hover:text-mx-bright"} onClick={() => listen.setOn(true)}
+          title="Wednesday is listening only for “listen mode on”. Click to turn listen mode on now.">
+          <span className="text-mx-amber">●</span> Say “listen mode on”
+        </button>
+        <button className="text-xs text-mx-muted hover:text-mx-bright" onClick={listen.stopAtLaunch} data-testid="listen-stop-at-launch"
+          title="Don't listen for “listen mode on” when Wednesday opens (turn it on with the Listen button instead)">✕</button>
+      </span>
+    );
+  }
+  return (
+    <button data-testid="listen-button" className={base + "border-mx-dim bg-mx-panel2 text-mx-green hover:border-mx-mid hover:text-mx-bright"} onClick={() => listen.setOn(true)}
+      title="Listen mode: say “Hey Wednesday”, then what you want; it's sent by itself and short replies are read aloud. Approvals stay click-only.">
+      🎙 Listen
+    </button>
+  );
+}

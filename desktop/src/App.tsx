@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ListenBadge, useListenMode } from "./ListenMode";
+import { approvalPrompt, parseHeard } from "./listenMode";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { ask, open } from "@tauri-apps/plugin-dialog";
@@ -297,9 +299,48 @@ function App() {
     send({ type: "user_message", text });
   }
 
+  // Listen mode: "Hey Wednesday, ..." is sent as if typed; the reply to a spoken request is read aloud.
+  const voiceTurn = useRef(false);
+  const listen = useListenMode({
+    onCommand: text => {
+      if (!chat.connected || chat.trustRequired) { listen.speak("Open a project first."); return; }
+      voiceTurn.current = true;
+      setChat(s => addUserMessage(s, text));
+      send({ type: "user_message", text });
+    },
+    onStop: () => send({ type: "cancel" }),
+  });
+  useEffect(() => { if (chat.listenRequest) listen.setOn(chat.listenRequest.enabled); /* eslint-disable-next-line */ }, [chat.listenRequest?.n]);
+  useEffect(() => { if (listen.error) setNotice(listen.error); }, [listen.error]);
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    if (wasRunning.current && !chat.running && voiceTurn.current) {
+      voiceTurn.current = false;
+      const last = [...chat.messages].reverse().find(m => m.role === "assistant" || m.role === "error" || m.role === "attention");
+      if (last?.text) listen.speak(last.text);
+    }
+    wasRunning.current = chat.running;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chat.running]);
+  const announced = useRef("");
+  useEffect(() => {
+    const a = chat.approvals[0];
+    if (a && a.id !== announced.current && (listen.state === "on" || listen.state === "awaiting")) {
+      announced.current = a.id;
+      listen.speak(approvalPrompt(a.title));  // said aloud, answered only by a click
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chat.approvals]);
+
   function submit() {
     const text = input.trim();
     if (!text || !chat.connected || chat.trustRequired) return;
+    const spoken = parseHeard(text).kind;
+    if ((spoken === "on" || spoken === "off") && text.split(/\s+/).length <= 5) {  // "listen mode on" typed
+      setInput("");
+      listen.setOn(spoken === "on");
+      return;
+    }
     setChat(s => addUserMessage(s, text, attachedImage?.dataUrl));
     const image = attachedImage ? { mime_type: attachedImage.mimeType, data: attachedImage.data } : undefined;
     setInput("");
@@ -420,6 +461,7 @@ function App() {
         >
           {needsSetup ? "Set up models…" : chat.model || "model"}
         </button>
+        <ListenBadge listen={listen} />
         {chat.godMode && (
           <button data-testid="godmode-badge" className="shrink-0 rounded border border-red-500 bg-red-950 px-2 py-0.5 text-sm font-bold text-red-300"
             title="Every change, command, delete and push runs without asking, for this session. Click to turn it off."

@@ -3134,6 +3134,13 @@ def godmode(
         console.print("[success]GodMode is off[/success]: changes, commands, deletes and pushes are asked about.")
 
 
+@app.command("listen")
+def listen_command(state: str = typer.Argument(None, help="on or off")) -> None:
+    """Listen mode (say “Hey Wednesday” and what you want) lives in the desktop app."""
+    console.print("Listen mode is in the Wednesday app: click [accent]🎙 Listen[/accent] in the top bar, or say “listen mode on”. "
+                  "Then say “Hey Wednesday” and what you want; “listen mode off” (or the Listening badge) turns it off.")
+
+
 @app.command("control")
 def control_command(
     state: str = typer.Argument(None, help="on or off; omit to see where it stands."),
