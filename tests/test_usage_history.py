@@ -11,7 +11,7 @@ import pytest
 from typer.testing import CliRunner
 
 import wednesday.cli as cli_module
-from wednesday import memory, usage_store
+from wednesday import usage_store
 from wednesday.orchestrator import RunResult, RunStats
 
 

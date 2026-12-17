@@ -2,9 +2,8 @@
 writers, and a manual pick that will be slow here, or won't fit in memory with
 the other models, gets a plain warning (never a refusal)."""
 
-import pytest
 
-from wednesday import config, delegate_target, model_advice
+from wednesday import config, model_advice
 from wednesday.hardware import GPU, HardwareProfile, apple_bandwidth
 
 

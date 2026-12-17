@@ -41,6 +41,18 @@ PROJECT_DIR_NAME, LEGACY_PROJECT_DIR_NAME = ".wednesday", ".localforge"
 PRIVATE_DIRS = frozenset({PROJECT_DIR_NAME, LEGACY_PROJECT_DIR_NAME})
 
 
+MODES = ("project", "general")  # Project: the coding harness for a folder. General: a plain assistant (like Claude chat).
+
+
+def chat_dir(create: bool = False) -> Path:
+    """Where a General chat with no project works and keeps its memory: ~/Wednesday (made when a chat
+    starts, never just by asking where it is)."""
+    folder = Path(os.environ.get("WEDNESDAY_CHAT_DIR") or Path.home() / "Wednesday")
+    if create:
+        folder.mkdir(parents=True, exist_ok=True)
+    return folder.resolve()
+
+
 def migrate_config_dir() -> list[str]:
     """Move LocalForge's settings (keys, trusted folders, history, model records; not locks) into
     Wednesday's folder, once. Only the default location is migrated: a folder named by

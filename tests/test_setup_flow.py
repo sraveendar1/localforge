@@ -6,7 +6,6 @@ is sent with nothing set up, and Gemini's model choices.
 """
 import io
 import json
-import os
 import time
 
 import httpx

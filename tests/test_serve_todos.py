@@ -1,9 +1,8 @@
 import io
 import json
-import types
 
 from wednesday import trust
-from wednesday.serve import StdioServer, Scratchpad
+from wednesday.serve import StdioServer
 
 
 def make_server(tmp_path, **kwargs):

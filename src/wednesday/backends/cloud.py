@@ -29,7 +29,8 @@ from pathlib import Path
 from typing import Callable
 
 import httpx
-import litellm
+
+from wednesday.lazy_litellm import litellm
 
 from wednesday import cli_transport, config
 from wednesday.backends.base import BackendResult

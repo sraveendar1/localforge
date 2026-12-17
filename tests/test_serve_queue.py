@@ -1,7 +1,5 @@
 import io
 import json
-import types
-from pathlib import Path
 from wednesday import trust
 from wednesday.serve import StdioServer
 

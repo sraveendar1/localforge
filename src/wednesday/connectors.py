@@ -700,7 +700,6 @@ node_modules/
 dist/
 build/
 .wednesday/
-.localforge/
 """
 
 

@@ -889,7 +889,7 @@ class StdioServer:
                  out: IO[str] | None = None, inp: IO[str] | None = None,
                  run_fn: Callable = run_orchestrator, auto_approve: bool = False,
                  conversation: Conversation | None = None, scratch_root: Path | None = None,
-                 stream_output: bool = False, model_explicit: bool = False):
+                 stream_output: bool = False, model_explicit: bool = False, mode: str = "project"):
         self.root = Path(root).resolve()
         self.frontier_model = frontier_model
         # An orchestrator named on the command line (--model) beats the
@@ -912,6 +912,13 @@ class StdioServer:
             self._scratchpad.ensure()
             self.scratch_root = self._scratchpad.root
         self.conversation = conversation if conversation is not None else Conversation(memory=memory.load(self.root), facts=memory.facts_for_prompt(self.root))
+        self.mode = mode if mode in config.MODES else "project"
+        try:
+            self.conversation.mode = self.mode
+        except AttributeError:  # a stand-in conversation in tests
+            pass
+        if self.mode == "general" and self.root == config.chat_dir():
+            trust.trust(self.root)  # the user's own chat folder: nothing to ask about
         # The terminal REPL asks this interactively before a session ever
         # starts (trust.py's decide()/apply_choice() were written to be
         # shared with "a native desktop front end" -- see its docstring --
@@ -967,7 +974,7 @@ class StdioServer:
     def _emit_settings(self) -> None:
         """The app's settings line: auto-approve, the planner, busy, streaming and GodMode."""
         self.emit("settings", auto_approve=self.auto_approve, model=self.frontier_model, busy=self.busy,
-                  stream_output=self.stream_output, god_mode=approvals.god_mode())
+                  stream_output=self.stream_output, god_mode=approvals.god_mode(), mode=self.mode)
 
     def approve(self, kind, title, detail) -> bool:
         if self._cancel.is_set():
@@ -1064,7 +1071,8 @@ class StdioServer:
                 self.emit("error", message="Choose your paid model first: it plans the work. Use “Set up”.", setup_needed=True)
                 self._emit_setup_status()
                 return
-            extra = {"plan_gate": True} if self.plan_first or self._local_planner() else {}
+            general = self.mode == "general"  # a plain assistant: no plan step, no project checks
+            extra = {"plan_gate": True} if not general and (self.plan_first or self._local_planner()) else {}
             build = getattr(self, "_stepwise", None)
             self._stepwise = None
             fixing, self._fixing = getattr(self, "_fixing", False), False
@@ -1075,7 +1083,7 @@ class StdioServer:
                 result = self._build_stepwise(build[0], workspace, start_at=build[1], done=build[2])
             else:
                 result = self.run_fn(text, self.frontier_model, cli_provider=self.cli_provider, hooks=self._hooks(), conversation=self.conversation, workspace=workspace, image=image, **extra)
-                if text == APPROVED_TEXT and not getattr(result.stats, "plan_pending", False):
+                if not general and text == APPROVED_TEXT and not getattr(result.stats, "plan_pending", False):
                     result = RunResult(answer=self._verify_and_fix(result.answer, result.stats, workspace), stats=result.stats)
             plan_pending = bool(getattr(result.stats, "plan_pending", False))
             # Auto-approve covers the plan too (reported: "auto approve is not being honored, it is asking
@@ -1150,6 +1158,8 @@ class StdioServer:
         """The first real request in a project becomes its goal: kept in the project's
         Wednesday folder straight away (shown in Overall goal), and added to AGENTS.md
         with the first finished task that changes something."""
+        if self.mode == "general":
+            return  # a chat has no project goal
         try:
             if brief.worth_recording_as_goal(text) and not text.lstrip().startswith(NOTE_PREFIX):
                 self._requests = (getattr(self, "_requests", []) + [text])[-8:]
@@ -1209,6 +1219,8 @@ class StdioServer:
         """Keep what the panels show true after a finished task: open items it completed move to
         Completed items, and the goal follows the project when its direction changed (both by the
         local keeper, best-effort, never a paid model). Then the AGENTS.md progress line."""
+        if self.mode == "general":
+            return  # no project goal, open items or AGENTS.md in a chat
         # Only a task that did something is worth a local model's time afterwards (reported: "once
         # the task is finished the open-weight models are still running to confirm things"). A
         # question answered or a file read changes neither the open items nor the goal.
@@ -1674,6 +1686,8 @@ class StdioServer:
                     self.handle_control_command(arg)
                 elif cmd == "/listen":
                     self.handle_listen_command(arg)
+                elif cmd == "/mode":
+                    self.handle_mode_command(arg)
                 elif cmd in ("/push", "/commit"):
                     self.handle_push_command(arg)
                 elif cmd == "/pull":
@@ -1722,6 +1736,8 @@ class StdioServer:
                 self.emit("plan_cancelled")
                 self.emit("system_text", text="Plan dropped. Nothing was changed.")
                 self._start_next_queued()
+        elif message_type == "set_mode":
+            self.handle_mode_command(str(message.get("mode", "")), say=False)
         elif message_type == "desktop_status_request":
             threading.Thread(target=self._emit_desktop_status, daemon=True).start()
         elif message_type == "desktop_set":
@@ -2489,7 +2505,7 @@ class StdioServer:
                 return
             self._choose_orchestrator(f"ollama/{planner}")
             self._emit_advanced_model()
-            say("done", f"All set: {planner} plans the work" + (f" and also writes it" if set(writers.values()) == {planner} else f"; {', '.join(sorted(set(writers.values()) - {planner}))} also write") + ". Everything runs on this computer, free.",
+            say("done", f"All set: {planner} plans the work" + (" and also writes it" if set(writers.values()) == {planner} else f"; {', '.join(sorted(set(writers.values()) - {planner}))} also write") + ". Everything runs on this computer, free.",
                 planner=planner, writers=writers)
         finally:
             self._auto_setup_lock.release()
@@ -3188,6 +3204,7 @@ class StdioServer:
             {"name": "/branch <name>", "description": "Create a branch (or switch to one) and work on it, so main isn't touched"},
             {"name": "/btw <question>", "description": "Ask your General model a side question; a running task keeps going"},
             {"name": "/godmode on|off", "description": "Skip every permission prompt for this session (dangerous: deletes and pushes too)"},
+            {"name": "/mode general|project", "description": "General: a plain assistant. Project: work on this folder with plans and checks"},
             {"name": "/listen on|off", "description": "Listen mode: say “Wednesday” and what you want; short replies are read aloud (desktop app)"},
             {"name": "/control on|off", "description": "Let Wednesday work this computer's apps (every click and typing is still asked about)"},
         ]
@@ -3306,6 +3323,25 @@ class StdioServer:
                                           "cameras”. Every click, typed text and shortcut is shown to you first (Allow once), "
                                           "even in GodMode; Stop, or moving the mouse, stops it.")
 
+    def handle_mode_command(self, arg: str = "", say: bool = True):
+        """/mode general|project. General: a plain assistant, like a chat (no plan step, no project brief,
+        checks, goal or AGENTS.md). Project: the coding harness for this folder. Takes effect from the next
+        message; refused while a task runs."""
+        arg = arg.strip().lower()
+        if arg not in config.MODES:
+            self.emit("system_text", text=f"Mode: {self.mode}. /mode general for a plain assistant, /mode project to work on this folder.")
+            return
+        if self.busy:
+            self.emit("error", message="The mode can change once the current task is done.")
+            return
+        self.mode = self.conversation.mode = arg
+        self._plan_pending = False
+        self.emit("mode", mode=self.mode)
+        self._emit_settings()
+        if say:
+            self.emit("system_text", text="General mode: ask anything; no plans or project checks." if arg == "general"
+                      else "Project mode: working on this folder, with plans and checks.")
+
     def handle_listen_command(self, arg: str = ""):
         """/listen on|off: listen mode lives in the app (the microphone is the window's); this tells it."""
         arg = arg.strip().lower()
@@ -3350,7 +3386,7 @@ class StdioServer:
         self.emit("system_text", text="Streaming is on: local model output is shown as it is written." if self.stream_output else "Streaming is off.")
 
     def serve_forever(self) -> None:
-        self.emit("ready", version=__version__, root=str(self.root), model=self.frontier_model, auto_approve=self.auto_approve, scratchpad=str(self.scratch_root), stream_output=self.stream_output, plan_first=self.plan_first)
+        self.emit("ready", version=__version__, root=str(self.root), model=self.frontier_model, auto_approve=self.auto_approve, scratchpad=str(self.scratch_root), stream_output=self.stream_output, plan_first=self.plan_first, mode=self.mode, chat=self.root == config.chat_dir())
         if not self.trusted:
             self.emit("trust_required", folder=str(self.root))
         else:
@@ -3411,7 +3447,7 @@ class StdioServer:
         except Exception:  # noqa: BLE001 - best-effort only; never block shutdown over this
             pass
 
-def serve_stdio(root: Path, frontier_model: str, cli_provider: str | None = None, auto_approve: bool = False, stream_output: bool = False, model_explicit: bool = False) -> None:
+def serve_stdio(root: Path, frontier_model: str, cli_provider: str | None = None, auto_approve: bool = False, stream_output: bool = False, model_explicit: bool = False, mode: str = "project") -> None:
     real_stdout = sys.stdout
     sys.stdout = sys.stderr
     trust.forget_missing()  # deleted project folders don't stay on the trusted list
@@ -3425,7 +3461,7 @@ def serve_stdio(root: Path, frontier_model: str, cli_provider: str | None = None
         sys.stdout = real_stdout
         return
     try:
-        server = StdioServer(root, frontier_model, cli_provider, out=real_stdout, inp=sys.stdin, auto_approve=auto_approve, stream_output=stream_output, model_explicit=model_explicit)
+        server = StdioServer(root, frontier_model, cli_provider, out=real_stdout, inp=sys.stdin, auto_approve=auto_approve, stream_output=stream_output, model_explicit=model_explicit, mode=mode)
         server.serve_forever()
     finally:
         sys.stdout = real_stdout

@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 
-from litellm import completion
+from wednesday.lazy_litellm import completion
 
 from wednesday.catalog import (
     INTERNAL_MODALITIES,

@@ -9,13 +9,12 @@ it, the file gets updated."
 import io
 import json
 import os
-from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
 import wednesday.cli as cli_module
-from wednesday import config, memory, project_models, trust
+from wednesday import config, project_models, trust
 from wednesday import delegate_target as dt
 from wednesday.serve import StdioServer
 
@@ -302,7 +301,6 @@ def test_a_chain_of_replacements_resolves_to_the_newest(tmp_path):
 
 
 def test_a_project_on_automatic_models_is_left_alone(tmp_path):
-    import json
     from wednesday import project_models, upgrades
     _models_file(tmp_path, {"delegates": {"coding": "auto", "docs": "auto", "general": "auto", "image": "auto", "video": "auto"}})
     before = (tmp_path / ".wednesday" / "models.json").read_text()

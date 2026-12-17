@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 import httpx
-import litellm
+from wednesday.lazy_litellm import litellm
 import typer
 from rich.console import Console
 from rich.live import Live
@@ -1294,6 +1294,7 @@ def serve(
         help="Frontier model to orchestrate with. Defaults to whatever `wednesday setup` saved.",
     ),
     yes: bool = typer.Option(False, "--yes", "-y", help="Start with auto-approve on (deletions still ask)."),
+    mode: str = typer.Option("project", "--mode", help="project (work on this folder) or general (a plain assistant)."),
 ) -> None:
     """Run wednesday as the backend for the desktop app, in the current folder."""
     import json
@@ -1326,7 +1327,7 @@ def serve(
     # new folder. serve_stdio()'s StdioServer now asks over the protocol
     # itself (trust_required / trust_response), same as the terminal REPL's
     # prompt but rendered by the GUI instead of blocking on stdin.
-    serve_stdio(folder, frontier_model, cli_provider, auto_approve=yes, model_explicit=bool(explicit_model))
+    serve_stdio(folder, frontier_model, cli_provider, auto_approve=yes, model_explicit=bool(explicit_model), mode=mode)
 
 
 LIMIT_POLL_SECONDS = 5.0

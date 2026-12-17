@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { ForgeHero } from "./ForgeHero";
 
 // What the window shows when no project is open: on the very first launch a short intro to what
 // Wednesday is and how it works; after that a launchpad (continue with the last project, recent
@@ -26,8 +25,8 @@ const HOW: [string, string, string][] = [
   ["3", "You stay in control", "Every change and command can ask you first. The planner checks the work, and your project's memory stays in the project."],
 ];
 
-export function Launchpad({ recent, openElsewhere, onOpen, onOpenFolder }: {
-  recent: string[]; openElsewhere: string[]; onOpen: (path: string) => void; onOpenFolder: () => void;
+export function Launchpad({ recent, openElsewhere, onOpen, onOpenFolder, onChat }: {
+  recent: string[]; openElsewhere: string[]; onOpen: (path: string) => void; onOpenFolder: () => void; onChat?: () => void;
 }) {
   const [showIntro, setShowIntro] = useState(() => !introSeen());
   const [skip, setSkip] = useState(() => skipLaunchpad());
@@ -40,7 +39,7 @@ export function Launchpad({ recent, openElsewhere, onOpen, onOpenFolder }: {
     return (
       <div className="mx-auto flex min-h-full max-w-4xl flex-col justify-center gap-8 px-6 py-8" data-testid="intro" ref={top}>
         <div className="text-center">
-          <ForgeHero />
+          <h1 className="text-3xl font-semibold uppercase tracking-[0.3em] text-mx-bright glow">Wednesday</h1>
           <p className="mx-auto mt-4 max-w-2xl text-sm text-mx-mid">
             An AI coding assistant that keeps the heavy lifting on your own computer. A smart model plans; free models running here do the
             writing; you approve every plan.
@@ -114,6 +113,12 @@ export function Launchpad({ recent, openElsewhere, onOpen, onOpenFolder }: {
           className="rounded-sm border border-mx-green px-4 py-2 text-sm font-semibold text-mx-green hover:text-mx-bright">
           Open a folder…
         </button>
+        {onChat && (
+          <button type="button" data-testid="launch-chat" onClick={onChat} title="A plain assistant, like a chat: ask anything, no project needed"
+            className="rounded-sm border border-mx-mid px-4 py-2 text-sm font-semibold text-mx-mid hover:text-mx-bright">
+            Start a chat
+          </button>
+        )}
         <button type="button" onClick={() => setShowIntro(true)} className="text-xs text-mx-muted underline hover:text-mx-bright" data-testid="launch-intro">
           What is Wednesday?
         </button>

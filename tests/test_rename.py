@@ -103,9 +103,9 @@ def test_file_tools_never_touch_either_project_folder(tmp_path):
             ws.resolve(name)
 
 
-def test_both_command_names_run_the_app():
+def test_only_the_wednesday_command_is_installed():
     import tomllib
     from pathlib import Path
 
     scripts = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())["project"]["scripts"]
-    assert scripts["wednesday"] == scripts["localforge"] == "wednesday.cli:app"
+    assert scripts == {"wednesday": "wednesday.cli:app"}

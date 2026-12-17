@@ -12,11 +12,7 @@ No vendor lock-in: the orchestrator is called through
 [LiteLLM](https://github.com/BerriAI/litellm), so swapping `claude-opus-5`
 for `gpt-5` or a self-hosted model is a one-line config change.
 
-> **Wednesday was called LocalForge.** Nothing needs redoing: on first start your settings move from
-> `~/.config/localforge` to `~/.config/wednesday`, each project's `.localforge/` folder becomes
-> `.wednesday/` (memory, usage and models carry over), `LOCALFORGE_*` settings are read as `WEDNESDAY_*`,
-> and the `localforge` command still works next to `wednesday`. The desktop app is now **Wednesday.app**:
-> macOS asks for its permissions (microphone, folders) once more, because it is a new app to macOS.
+> **Two modes:** *Project* (the coding assistant, working in a folder) and *General* (a plain chat, like Claude Chat: "Start a chat" on the launch screen, the switch in the top bar, or `/mode general`).
 > What's next for Wednesday: [the plan](docs/WEDNESDAY_PLAN.md).
 
 Use it from a terminal (`wednesday`, see [Interactive session](#interactive-session)

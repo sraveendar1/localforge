@@ -2,7 +2,6 @@
 open to the current folder and end this session so the GUI (which loads
 memory.load(root) on start) picks up where the terminal left off.
 """
-import platform
 
 import pytest
 from typer.testing import CliRunner

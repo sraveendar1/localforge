@@ -30,7 +30,6 @@ dev = [
 
 [project.scripts]
 wednesday = "wednesday.cli:app"
-localforge = "wednesday.cli:app"  # the old name, kept so existing scripts and habits still work
 
 [build-system]
 requires = ["hatchling"]

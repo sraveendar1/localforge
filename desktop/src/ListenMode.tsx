@@ -11,6 +11,12 @@ import { parseHeard, isListenModeOn, speakable, VOICE_APPROVAL_REFUSED } from ".
 export type ListenState = "off" | "armed" | "on" | "awaiting";
 const AT_LAUNCH = "wednesday.listenAtLaunch";
 const AWAIT_MS = 8000;  // after a bare "Wednesday", how long the next phrase counts as the request
+// Lag fixes (reported: "a lot of lag on listening mode"). WebKit's final result arrives 1-3s after you stop
+// talking, so a partial result that already means something is acted on after SETTLE_MS of no change.
+const SETTLE_MS = 900;
+const EARLY = new Set(["command", "stop", "off", "on"]);
+// speechSynthesis sometimes never fires onend (WebKit); without this the microphone never came back.
+const speechTimeout = (line: string) => 2000 + line.split(/\s+/).length * 450;
 
 type Recognizer = {
   lang: string; continuous: boolean; interimResults: boolean;
@@ -54,15 +60,25 @@ export function useListenMode({ onCommand, onStop }: { onCommand: (text: string)
 
   const go = useCallback((next: ListenState) => { stateRef.current = next; setState(next); }, []);
 
-  const speak = useCallback((text: string) => {
+  // `ack`: a short acknowledgement ("Listening.") that can't be mistaken for a request (no wake word), so the
+  // microphone stays on; stopping and restarting it costs about a second, and the next request was lost.
+  const speak = useCallback((text: string, ack = false) => {
     const line = speakable(text);
     const synth = (window as any).speechSynthesis as SpeechSynthesis | undefined;
     if (!line || !synth) return;
-    speakingRef.current = true;
-    recRef.current?.abort();  // don't hear ourselves; onend restarts once speaking is done
-    const done = () => { speakingRef.current = false; start(); };
+    if (!ack) {
+      speakingRef.current = true;
+      recRef.current?.abort();  // don't hear our own reply; onend restarts once speaking is done
+    }
+    let finished = false;
+    const done = () => {
+      if (finished) return;
+      finished = true; window.clearTimeout(guard);
+      if (!ack) { speakingRef.current = false; start(); }
+    };
+    const guard = window.setTimeout(() => { try { synth.cancel(); } catch { /* */ } done(); }, speechTimeout(line));
     try {
-      synth.cancel();
+      if (synth.speaking || synth.pending) synth.cancel();
       const u = new SpeechSynthesisUtterance(line);
       u.onend = u.onerror = done;
       synth.speak(u);
@@ -75,15 +91,15 @@ export function useListenMode({ onCommand, onStop }: { onCommand: (text: string)
   const heard = useCallback((phrase: string) => {
     const now = stateRef.current;
     if (now === "armed") {  // at launch only "listen mode on" does anything
-      if (isListenModeOn(phrase)) { go("on"); speak("Listening."); }
+      if (isListenModeOn(phrase)) { go("on"); speak("Listening.", true); }
       return;
     }
     const meaning = parseHeard(phrase, now === "awaiting");
     if (meaning.kind !== "wake" && now === "awaiting") { window.clearTimeout(awaitTimer.current); go("on"); }
     switch (meaning.kind) {
-      case "off": go(load(AT_LAUNCH) ? "armed" : "off"); speak("Listen mode off."); return;
-      case "on": speak("Listen mode is already on."); return;
-      case "stop": handlers.current.onStop(); speak("Stopping."); return;
+      case "off": go(load(AT_LAUNCH) ? "armed" : "off"); speak("Listen mode off.", true); return;
+      case "on": speak("Listen mode is already on.", true); return;
+      case "stop": handlers.current.onStop(); speak("Stopping.", true); return;
       case "approve_by_voice": speak(VOICE_APPROVAL_REFUSED); return;
       case "wake":
         go("awaiting");
@@ -103,10 +119,30 @@ export function useListenMode({ onCommand, onStop }: { onCommand: (text: string)
     if (!r) { setError("Voice isn't available in this window. Use the system's dictation (press Fn twice) instead."); go("off"); return; }
     r.lang = navigator.language || "en-US";
     r.continuous = true;
-    r.interimResults = false;
+    r.interimResults = true;
+    // Partial results acted on early, by position. Recognizers reuse a position for the next phrase, so its
+    // final is skipped only when it's the same phrase (it starts with what was already acted on).
+    const early = new Map<number, string>();
+    const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9 ]+/g, "").replace(/\s+/g, " ").trim();
+    const isEarly = (i: number, text: string) => { const done = early.get(i); return done !== undefined && norm(text).startsWith(done); };
+    let settle: number | undefined;
     r.onresult = (e: any) => {
       for (let i = e.resultIndex; i < e.results.length; i++) {
-        if (e.results[i].isFinal) heard(String(e.results[i][0]?.transcript ?? ""));
+        const text = String(e.results[i][0]?.transcript ?? "");
+        const final = !!e.results[i].isFinal;
+        if (isEarly(i, text)) { if (final) early.delete(i); continue; }
+        early.delete(i);
+        window.clearTimeout(settle);
+        if (final) { heard(text); continue; }
+        // A partial result: if it already means something, act once it has stopped changing.
+        const now = stateRef.current;
+        const kind = now === "armed" ? (isListenModeOn(text) ? "on" : "ignore") : parseHeard(text, now === "awaiting").kind;
+        if (EARLY.has(kind)) {
+          settle = window.setTimeout(() => {
+            if (recRef.current !== r) return;
+            early.set(i, norm(text)); heard(text);
+          }, SETTLE_MS);
+        }
       }
     };
     r.onerror = (e: any) => {
@@ -122,7 +158,7 @@ export function useListenMode({ onCommand, onStop }: { onCommand: (text: string)
       const now = Date.now();
       endsRef.current = [...endsRef.current.filter(t => now - t < 1500), now];
       if (endsRef.current.length >= 3) { setError("Voice keeps stopping in this window; listen mode was switched off."); go("off"); return; }
-      window.setTimeout(start, 150);
+      window.setTimeout(start, 50);
     };
     recRef.current = r;
     try { r.start(); } catch { recRef.current = null; }
@@ -147,10 +183,10 @@ export function useListenMode({ onCommand, onStop }: { onCommand: (text: string)
       if (!makeRecognizer()) { setError("Voice isn't available in this window. Use the system's dictation (press Fn twice) instead."); return; }
       save(AT_LAUNCH, true); setAtLaunch(true);  // from now on, "listen mode on" works right after launch
       go("on");
-      speak("Listening.");
+      speak("Listening.", true);
     } else {
       go(load(AT_LAUNCH) ? "armed" : "off");
-      speak("Listen mode off.");
+      speak("Listen mode off.", true);
     }
   }, [go, speak]);
 

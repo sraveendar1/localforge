@@ -137,6 +137,8 @@ export type ChatState = {
   model: string;
   autoApprove: boolean;
   godMode: boolean;
+  mode: "project" | "general"; // General: a plain assistant (like a chat). Project: work on this folder.
+  chatFolder: boolean; // this window is a General chat in ~/Wednesday, not a project
   usage: Usage;
   usageHistory: { previousSession: UsageTotals | null; allTime: UsageTotals | null };
   configuredModels: ConfiguredModel[];
@@ -222,6 +224,8 @@ export const initialState: ChatState = {
   model: "",
   autoApprove: false,
   godMode: false,
+  mode: "project",
+  chatFolder: false,
   usage: {
     frontierPromptTokens: 0,
     frontierCompletionTokens: 0,
@@ -453,7 +457,10 @@ export function applyEvent(state: ChatState, ev: any): ChatState {
 function applyEventBase(state: ChatState, ev: any): ChatState {
   switch (ev.type) {
     case "ready":
-      return { ...state, connected: true, version: String(ev.version ?? state.version), model: ev.model ?? "", autoApprove: !!ev.auto_approve, godMode: !!ev.god_mode, streamOutput: ev.stream_output ?? state.streamOutput };
+      return { ...state, connected: true, version: String(ev.version ?? state.version), model: ev.model ?? "", autoApprove: !!ev.auto_approve, godMode: !!ev.god_mode, streamOutput: ev.stream_output ?? state.streamOutput,
+        mode: ev.mode === "general" ? "general" : "project", chatFolder: !!ev.chat };
+    case "mode":
+      return { ...state, mode: ev.mode === "general" ? "general" : "project" };
     case "trust_required":
       return { ...state, trustRequired: String(ev.folder ?? "") };
     case "trust_result":
@@ -537,7 +544,8 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
     case "god_mode":
       return { ...state, godMode: !!ev.enabled };
     case "settings":
-      return { ...state, autoApprove: !!ev.auto_approve, model: ev.model ?? state.model, streamOutput: ev.stream_output ?? state.streamOutput };
+      return { ...state, autoApprove: !!ev.auto_approve, model: ev.model ?? state.model, streamOutput: ev.stream_output ?? state.streamOutput,
+        mode: ev.mode === "general" || ev.mode === "project" ? ev.mode : state.mode };
     case "system_stats":
       return { ...state, systemStats: { hardware: ev.hardware ?? {}, cpuPercent: Number(ev.cpu_percent ?? 0), ramUsedGb: Number(ev.ram_used_gb ?? 0), ramTotalGb: Number(ev.ram_total_gb ?? 0) } };
     case "memory":
@@ -547,7 +555,7 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
     case "session_reset":
       // usageHistory and configuredModels are project-level, not session-level
       // (they don't reset when the conversation does -- the folder is unchanged).
-      return { ...initialState, version: state.version, upgrade: state.upgrade, decision: state.decision, connected: state.connected, signinNeeded: state.signinNeeded, connectors: state.connectors, desktop: state.desktop, backendStartedAt: state.backendStartedAt, model: state.model, autoApprove: state.autoApprove, godMode: state.godMode, streamOutput: state.streamOutput, usageHistory: state.usageHistory, configuredModels: state.configuredModels, orchestratorOptions: state.orchestratorOptions, setup: state.setup, pulls: state.pulls, wizard: state.wizard, budgets: state.budgets, localModelTargets: state.localModelTargets, modelsSource: state.modelsSource };
+      return { ...initialState, version: state.version, upgrade: state.upgrade, decision: state.decision, connected: state.connected, signinNeeded: state.signinNeeded, connectors: state.connectors, desktop: state.desktop, mode: state.mode, chatFolder: state.chatFolder, backendStartedAt: state.backendStartedAt, model: state.model, autoApprove: state.autoApprove, godMode: state.godMode, streamOutput: state.streamOutput, usageHistory: state.usageHistory, configuredModels: state.configuredModels, orchestratorOptions: state.orchestratorOptions, setup: state.setup, pulls: state.pulls, wizard: state.wizard, budgets: state.budgets, localModelTargets: state.localModelTargets, modelsSource: state.modelsSource };
     case "upgrade_plan":
       return { ...state, upgrade: { ...state.upgrade, plan: { upgrades: [], remove: [], unused_own: [], download_gb: 0, freed_gb: 0, blocked: null, empty: true, ...ev, ok: !!ev.ok } } };
     case "upgrade_result":
@@ -778,7 +786,9 @@ function applyEventBase(state: ChatState, ev: any): ChatState {
       }
       const source = ev.source === "project" || ev.source === "defaults" ? ev.source : state.modelsSource;
       // The first time the project's models are known decides whether it is new (no file yet).
-      const wizard: WizardState = state.wizard === "unknown" ? (source === "defaults" ? "active" : "done") : state.wizard;
+      // A General chat uses the saved defaults: no per-project model setup (the setup screen still shows if
+      // nothing can plan yet).
+      const wizard: WizardState = state.wizard === "unknown" ? (source === "defaults" && !state.chatFolder ? "active" : "done") : state.wizard;
       return { ...state, localModelTargets, modelsSource: source, wizard };
     }
     case "delegate_options": {

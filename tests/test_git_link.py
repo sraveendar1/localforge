@@ -3,7 +3,6 @@ new folder to a Git repo if the repo exists... sync it locally, meaning push and
 repository whose path contains "github.com" stands in for GitHub; the GitHub API answer is a stand-in."""
 
 import subprocess
-import types
 
 import pytest
 

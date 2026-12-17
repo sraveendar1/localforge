@@ -5,7 +5,6 @@ running total the user can see.
 """
 import io
 import json
-import os
 from datetime import datetime
 
 import pytest

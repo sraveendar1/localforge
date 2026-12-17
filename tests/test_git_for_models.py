@@ -4,7 +4,7 @@ import subprocess
 
 import pytest
 
-from wednesday import config, connectors
+from wednesday import connectors
 from wednesday.workspace import Workspace, WorkspaceError
 
 

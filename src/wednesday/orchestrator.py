@@ -11,8 +11,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
-import litellm
-from litellm import completion
+from wednesday.lazy_litellm import completion, litellm
 
 from wednesday import general_answer
 from wednesday import brief, cli_transport, content_blocks, local_transport, memory, model_fit, task_summary
@@ -440,6 +439,15 @@ def _record_frontier_usage(response, stats: RunStats) -> None:
     stats.frontier_cost_usd += cost or 0.0
 
 
+GENERAL_PROMPT = """You are Wednesday, a helpful general-purpose assistant running on the user's own computer, like a chat assistant. This is General mode: the user is not asking about a software project unless they say so.
+- Answer directly and briefly. Plain language; short paragraphs or a few bullets; no preamble, no repeating the question.
+- For current facts, use web_search and fetch_url, and say where an answer came from. Don't guess at facts you could look up.
+- For long writing (an essay, a letter, a document), delegate_docs_task can draft it; for code, delegate_coding_task. Files you're asked to make go in the current folder (the user's Wednesday folder) through the delegate tools' `path`.
+- Ask one short question when the request is genuinely unclear; otherwise just do it.
+- Remember lasting preferences with `remember` when the user states one.
+- Finish with the answer itself, not a summary of the steps you took."""
+
+
 SYSTEM_PROMPT = """You are the orchestrator inside Wednesday, a coding harness in the user's terminal, working in their project folder. You plan, investigate and review; local open-weight models running on the user's machine write the code and docs.
 
 Your job has four parts: plan the work, delegate the writing to local models, validate what they produce (read the parts that matter, run the tests), and reconcile -- when a result is wrong, work out why and re-delegate with sharper instructions, or fix a few lines yourself with edit_file. The finished work must be as good as if you had written all of it yourself; the savings come from who types it, never from accepting less.
@@ -486,15 +494,17 @@ class Conversation:
     brief: str = ""  # the project brief (AGENTS.md), if the project has one
     last_progress: _Progress | None = None  # what the most recent task did, for open-work tracking if it stops
     plan_required: bool = False  # set by run(): this turn must end in a plan before anything is changed
+    mode: str = "project"  # "general": a plain assistant (GENERAL_PROMPT), no project focus, no plan or checks
     plan_approved: bool = False  # the user approved the plan just proposed; the next run may build
     local_planner: bool = False  # set by run(): the planner is an open-weight model on this computer
     check_command: str | None = None  # set by run(): how this project runs its tests (checks.detect)
 
     def system_message(self) -> dict:
-        content = SYSTEM_PROMPT
-        if self.project_snapshot:
+        project = self.mode != "general"  # General mode: no project snapshot, brief or plan step
+        content = SYSTEM_PROMPT if project else GENERAL_PROMPT
+        if project and self.project_snapshot:
             content += "\n\n" + self.project_snapshot
-        if self.brief:
+        if project and self.brief:
             content += "\n\nProject brief (from the project itself; trust it over guesswork, and say so if it's wrong):\n" + self.brief
         if self.local_planner:
             content += LOCAL_PLANNER_NOTE
@@ -502,7 +512,7 @@ class Conversation:
 
         if computer.enabled():
             content += computer.SYSTEM_NOTE
-        if self.plan_required:
+        if project and self.plan_required:
             content += PLAN_FIRST
         if self.facts:
             content += "\n\nRemembered for this project:\n" + self.facts
@@ -890,7 +900,7 @@ def _loop(frontier_model, cli_provider, hooks, conversation, messages, tools, di
                     answer = f"{PLAN_HEADING}\n\n{answer}"
                 _finish()
                 return RunResult(answer=answer, stats=stats)
-            if task.checks < MAX_COMPLETION_CHECKS and (gaps := _completion_gaps(task, message.content or "", conversation.brief, conversation.check_command)):
+            if conversation.mode != "general" and task.checks < MAX_COMPLETION_CHECKS and (gaps := _completion_gaps(task, message.content or "", conversation.brief, conversation.check_command)):
                 task.checks += 1
                 if hooks.on_tool is not None:
                     hooks.on_tool("check", "the task isn't finished yet; sending the orchestrator back to it")

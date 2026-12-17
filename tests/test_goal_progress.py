@@ -150,7 +150,6 @@ def test_declining_the_agents_md_change_is_respected_for_the_session(tmp_path):
 
 
 def test_a_pending_agents_md_approval_does_not_hold_up_the_next_queued_task(tmp_path):
-    import threading
 
     server, out = _server(tmp_path, run_fn=_run_creating("login.py"), auto=False)  # nobody answers the approval
     server.handle({"type": "user_message", "text": "Build a todo app in React with a login page"})

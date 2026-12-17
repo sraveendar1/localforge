@@ -4,7 +4,6 @@ import subprocess
 from types import SimpleNamespace
 
 import httpx
-import pytest
 
 from wednesday import connectors
 

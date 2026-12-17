@@ -4,7 +4,6 @@ be picked automatically or per task type ("Advanced"). Also: /models and
 /advanced-model name the concrete model that "auto" currently resolves to,
 instead of just the word "auto" (reported: "this is not intuitive").
 """
-import pytest
 from typer.testing import CliRunner
 
 import wednesday.cli as cli_module

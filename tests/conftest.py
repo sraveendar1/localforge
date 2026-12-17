@@ -80,6 +80,7 @@ def _isolated_config_dir(monkeypatch, tmp_path_factory):
     monkeypatch.setattr(config, "CONFIG_DIR", cfg)
     monkeypatch.setattr(config, "CONFIG_FILE", cfg / "config.env")
     monkeypatch.setenv("WEDNESDAY_CONFIG_DIR", str(cfg))
+    monkeypatch.setenv("WEDNESDAY_CHAT_DIR", str(cfg / "chat"))  # General-mode chats: never the real ~/Wednesday
 
 
 @pytest.fixture(autouse=True)

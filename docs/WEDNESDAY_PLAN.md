@@ -1,6 +1,6 @@
 # Wednesday: plan
 
-LocalForge becomes **Wednesday**: one assistant that still builds software (the coding harness as it is
+**Wednesday** is one assistant that still builds software (the coding harness as it is
 today) and can now also **work your desktop** by voice or text: open apps, look at the screen, point,
 scroll, click and type in other windows. The desktop part follows
 [Opensky](https://github.com/saadkamal/opensky) (MIT licence, credited in `NOTICE` and the About screen):
@@ -41,12 +41,9 @@ the planner can call, like the file tools today.
 ## Phases
 
 ### 1. Rename to Wednesday
-- App name, window title, icon text, `wednesday` command (`localforge` kept as an alias for a while).
-- Settings `~/.config/localforge` → `~/.config/wednesday`, project folder `.localforge/` →
-  `.wednesday/`, both moved automatically on first start (the old folder is read if the new one is
-  missing). Environment variables `WEDNESDAY_*`, with `WEDNESDAY_*` still read.
-- The Python package can stay `localforge` internally at first (renaming every import is churn with no
-  user-visible benefit); the bundle id changes only with a migration path for macOS permissions.
+- App name, window title, icon text, `wednesday` command.
+- Settings in `~/.config/wednesday`, each project's in `.wednesday/`, environment variables `WEDNESDAY_*`;
+  an earlier install's settings and project memory are carried over automatically on first start.
 
 ### 2. Desktop control on macOS (the core)
 New module `desktop/` in the backend, one adapter per platform behind one interface:
@@ -88,7 +85,7 @@ New module `desktop/` in the backend, one adapter per platform behind one interf
 
 ## Risks to settle early
 - **macOS permissions and the Python sidecar:** macOS attributes Accessibility/Screen Recording to the
-  "responsible" app; the sidecar is started by the app, so it should inherit LocalForge.app's grants,
+  "responsible" app; the sidecar is started by the app, so it should inherit Wednesday.app's grants,
   but this has to be confirmed on a real Mac in phase 2's first build.
 - **Renaming the bundle id** resets those permissions; do it once, in phase 1, before anyone grants them.
 - **Testing:** this development sandbox is headless Linux; macOS behaviour can only be checked on the

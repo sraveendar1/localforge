@@ -214,6 +214,7 @@ async fn start_session(
     state: State<'_, AppState>,
     folder: String,
     model: Option<String>,
+    mode: Option<String>,
 ) -> Result<String, String> {
     let label = window.label().to_string();
 
@@ -236,6 +237,11 @@ async fn start_session(
     let mut args = vec!["serve".to_string(), "--stdio".to_string()];
     if let Some(m) = model.filter(|m| !m.trim().is_empty()) {
         args.push("--model".to_string());
+        args.push(m);
+    }
+    // "general": a plain assistant (like a chat), "project" (the default): work on this folder.
+    if let Some(m) = mode.filter(|m| m == "general" || m == "project") {
+        args.push("--mode".to_string());
         args.push(m);
     }
 
@@ -313,6 +319,21 @@ fn trusted_folders() -> Vec<String> {
         }
     }
     found
+}
+
+/// The folder a General chat works in when no project is open: ~/Wednesday (or WEDNESDAY_CHAT_DIR),
+/// made on first use. The backend trusts it by itself.
+#[tauri::command]
+fn chat_folder() -> Result<String, String> {
+    let dir = match std::env::var_os("WEDNESDAY_CHAT_DIR") {
+        Some(custom) => std::path::PathBuf::from(custom),
+        None => std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(|h| std::path::PathBuf::from(h).join("Wednesday"))
+            .ok_or_else(|| "no home folder".to_string())?,
+    };
+    std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't make {}: {e}", dir.display()))?;
+    Ok(dir.to_string_lossy().to_string())
 }
 
 /// Which of these folders still exist (for marking deleted ones in the recent-projects list).
@@ -479,7 +500,8 @@ pub fn run() {
             open_windows,
             folder_open_elsewhere,
             folders_exist,
-            trusted_folders
+            trusted_folders,
+            chat_folder
         ])
         .on_window_event(|window, event| {
             // A closed window takes only its own backend with it.

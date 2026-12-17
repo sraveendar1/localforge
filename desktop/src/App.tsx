@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ModeSwitch } from "./ModeSwitch";
 import { ListenBadge, useListenMode } from "./ListenMode";
 import { approvalPrompt, parseHeard } from "./voicePhrases";
 import { invoke } from "@tauri-apps/api/core";
@@ -178,7 +179,15 @@ function App() {
     seedRecentFolders(() => invoke<string[]>("trusted_folders")).then(list => { if (list) setRecentFolders(list); });
   }, []);
 
-  async function startSessionForFolder(dir: string) {
+  // General mode with no project: a plain assistant in ~/Wednesday (like a chat app).
+  async function startChat() {
+    try {
+      const dir = await invoke<string>("chat_folder");
+      await startSessionForFolder(dir, "general");
+    } catch (err) { setNotice(`Couldn't start a chat: ${String(err)}`); }
+  }
+
+  async function startSessionForFolder(dir: string, mode?: "general") {
     setMissingFolder(null);
     try {
       const [exists] = await invoke<boolean[]>("folders_exist", { folders: [dir] });
@@ -195,11 +204,11 @@ function App() {
     setFolder(dir);
     setWizardEdit(false);
     setChat({ ...initialState, backendStartedAt: Date.now() });
-    setRecentFolders(r => addRecentFolder(dir, r));
+    if (!mode) setRecentFolders(r => addRecentFolder(dir, r));  // a chat isn't a project
     try { // No model is passed: the backend uses this project's saved models
       // (.wednesday/models.json), else the user's defaults. Carrying the
       // last folder's model over would override the next folder's own.
-      await invoke<string>("start_session", { folder: dir, model: null });
+      await invoke<string>("start_session", { folder: dir, model: null, mode: mode ?? null });
     } catch (err) {
       if (String(err).startsWith("folder_missing")) return folderGone(dir);
       setChat(s => addError(s, String(err)));
@@ -461,6 +470,8 @@ function App() {
         >
           {needsSetup ? "Set up models…" : chat.model || "model"}
         </button>
+        {folder && <ModeSwitch mode={chat.mode} chatFolder={chat.chatFolder} disabled={!chat.connected || chat.running || !!chat.trustRequired}
+          onMode={m => send({ type: "set_mode", mode: m })} onOpenProject={openFolder} />}
         <ListenBadge listen={listen} />
         {chat.godMode && (
           <button data-testid="godmode-badge" className="shrink-0 rounded border border-red-500 bg-red-950 px-2 py-0.5 text-sm font-bold text-red-300"
@@ -538,7 +549,7 @@ function App() {
                     <p className="max-w-md text-xs text-mx-mid">It may have been deleted, moved or renamed. It was taken off your Projects list. If it was moved, open it from its new place.</p>
                   </>
                 ) : (
-                  <Launchpad recent={recentFolders} openElsewhere={openElsewhere} onOpen={startSessionForFolder} onOpenFolder={openFolder} />
+                  <Launchpad recent={recentFolders} openElsewhere={openElsewhere} onOpen={dir => startSessionForFolder(dir)} onOpenFolder={openFolder} onChat={startChat} />
                 )}
                 {missingFolder && (
                   <button type="button" onClick={openFolder} data-testid="open-folder-cta"
@@ -584,6 +595,11 @@ function App() {
               <ModelWizard key={wizardStart.key} chat={chat} send={send} mode={wizardEdit ? "edit" : "new"} startStep={wizardStart.step} startRow={wizardStart.row} onClose={closeWizard} onFinish={finishWizard} />
             ) : inlineSetup && chat.setup ? (
               <SetupScreen status={chat.setup} result={chat.setupResult} connected={chat.connected} send={send} onSkip={() => setSetupSkipped(true)} ollamaInstall={chat.ollamaInstall} cliInstall={chat.cliInstall} />
+            ) : chat.messages.length === 0 && chat.mode === "general" ? (
+              <div className="mx-auto mt-16 max-w-lg text-center" data-testid="general-start">
+                <h2 className="text-lg font-semibold uppercase tracking-widest text-mx-bright glow">Ask me anything</h2>
+                <p className="mt-2 text-sm text-mx-muted">General mode: a plain assistant. I can look things up on the web, write and explain, and{chat.desktop?.enabled ? " work your Mac's apps when you allow it" : " (with /control on) work your Mac's apps"}. Switch to <b>Project</b> to work on code in a folder.</p>
+              </div>
             ) : chat.messages.length === 0 ? (
               <GettingStarted
                 folderName={(folder ?? "").split("/").filter(Boolean).pop() ?? "this folder"}

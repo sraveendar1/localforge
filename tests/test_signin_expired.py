@@ -1,4 +1,3 @@
-import subprocess
 import types
 
 from wednesday import cli_transport, serve

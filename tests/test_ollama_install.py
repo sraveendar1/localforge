@@ -4,7 +4,6 @@ progress and the outcome. The network and the installers are stand-ins: nothing 
 import hashlib
 import io
 import json
-import subprocess
 from pathlib import Path
 
 import pytest
