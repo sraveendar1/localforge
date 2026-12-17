@@ -15,6 +15,15 @@ const AWAIT_MS = 8000;  // after a bare "Wednesday", how long the next phrase co
 // talking, so a partial result that already means something is acted on after SETTLE_MS of no change.
 const SETTLE_MS = 900;
 const EARLY = new Set(["command", "stop", "off", "on"]);
+// Keeping the microphone alive (reported: "it's not actively listening"). WebKit refuses a start() that comes
+// too soon after an end, and in continuous mode can stop delivering words without ever firing onend. So a
+// refused start is retried with growing pauses, and a watchdog restarts a recognizer that has heard nothing
+// for STALL_MS (and starts one when none is running). Only many quick failures in a row give up.
+const RESTART_DELAYS = [250, 500, 1500, 4000];
+const GIVE_UP_AFTER = 8;          // quick failures within FAILURE_WINDOW_MS
+const FAILURE_WINDOW_MS = 30000;
+const WATCH_MS = 3000;
+const stallMs = () => Number((window as any).__wednesdayListenStallMs) || 30000;
 // speechSynthesis sometimes never fires onend (WebKit); without this the microphone never came back.
 const speechTimeout = (line: string) => 2000 + line.split(/\s+/).length * 450;
 
@@ -56,6 +65,8 @@ export function useListenMode({ onCommand, onStop, planPending }: { onCommand: (
   const recRef = useRef<Recognizer | null>(null);
   const speakingRef = useRef(false);
   const endsRef = useRef<number[]>([]);
+  const lastEventRef = useRef(0);      // when the recognizer last showed it was alive
+  const restartTimer = useRef<number | undefined>(undefined);
   const awaitTimer = useRef<number | undefined>(undefined);
   const handlers = useRef({ onCommand, onStop, planPending });
   handlers.current = { onCommand, onStop, planPending };
@@ -130,7 +141,10 @@ export function useListenMode({ onCommand, onStop, planPending }: { onCommand: (
     const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9 ]+/g, "").replace(/\s+/g, " ").trim();
     const isEarly = (i: number, text: string) => { const done = early.get(i); return done !== undefined && norm(text).startsWith(done); };
     let settle: number | undefined;
+    const alive = () => { lastEventRef.current = Date.now(); };
+    (r as any).onstart = (r as any).onaudiostart = (r as any).onsoundstart = (r as any).onspeechstart = alive;
     r.onresult = (e: any) => {
+      alive();
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const text = String(e.results[i][0]?.transcript ?? "");
         const final = !!e.results[i].isFinal;
@@ -158,18 +172,55 @@ export function useListenMode({ onCommand, onStop, planPending }: { onCommand: (
     r.onend = () => {
       if (recRef.current === r) recRef.current = null;
       if (!mounted.current || stateRef.current === "off" || speakingRef.current) return;
-      // The recognizer stops after a pause: start again. Three ends within 1.5s means it can't run here.
-      const now = Date.now();
-      endsRef.current = [...endsRef.current.filter(t => now - t < 1500), now];
-      if (endsRef.current.length >= 3) { setError("Voice keeps stopping in this window; listen mode was switched off."); go("off"); return; }
-      window.setTimeout(start, 50);
+      // The recognizer stops after a pause: start again. An end soon after its start counts as a failure.
+      restart(Date.now() - startedAt < 1500);
     };
     recRef.current = r;
-    try { r.start(); } catch { recRef.current = null; }
+    const startedAt = Date.now();
+    lastEventRef.current = startedAt;
+    try { r.start(); } catch { recRef.current = null; restart(true); }  // refused (too soon after the last one): try again
   }, [go, heard]);
 
+  // Start again after `delay`; quick failures back off, and only many in a row give up.
+  const restart = useCallback((failed: boolean) => {
+    const now = Date.now();
+    if (failed) endsRef.current = [...endsRef.current.filter(t => now - t < FAILURE_WINDOW_MS), now];
+    else endsRef.current = [];
+    const fails = endsRef.current.length;
+    if (fails >= GIVE_UP_AFTER) {
+      setError("Voice keeps stopping in this window; listen mode was switched off. Turn it on again with the Listen button.");
+      go("off");
+      return;
+    }
+    window.clearTimeout(restartTimer.current);
+    const delay = RESTART_DELAYS[Math.min(Math.max(fails - 1, 0), RESTART_DELAYS.length - 1)];
+    restartTimer.current = window.setTimeout(() => { restartTimer.current = undefined; startRef.current(); }, delay);
+  }, [go]);
+  const startRef = useRef<() => void>(() => {});
+  startRef.current = start;
+
+  // The watchdog: a recognizer that has gone quiet without ending is replaced, and one is started when none runs.
   useEffect(() => {
-    if (state === "off") { recRef.current?.abort(); recRef.current = null; return; }
+    if (state === "off") return;
+    const tick = () => {
+      if (!mounted.current || stateRef.current === "off" || speakingRef.current || restartTimer.current !== undefined) return;
+      const r = recRef.current;
+      if (!r) { startRef.current(); return; }
+      if (Date.now() - lastEventRef.current > stallMs()) {
+        recRef.current = null;
+        try { r.abort(); } catch { /* already gone */ }
+        startRef.current();
+      }
+    };
+    const id = window.setInterval(tick, WATCH_MS);
+    const back = () => { if (document.visibilityState !== "hidden") tick(); };
+    window.addEventListener("focus", back);
+    document.addEventListener("visibilitychange", back);
+    return () => { window.clearInterval(id); window.removeEventListener("focus", back); document.removeEventListener("visibilitychange", back); };
+  }, [state]);
+
+  useEffect(() => {
+    if (state === "off") { window.clearTimeout(restartTimer.current); restartTimer.current = undefined; recRef.current?.abort(); recRef.current = null; return; }
     start();
   }, [state, start]);
   // Unmounting stops the microphone without changing the chosen state (React may unmount and mount again).
