@@ -62,6 +62,21 @@ export function speakable(text: string): string {
   return t.length > MAX_SPOKEN ? t.slice(0, MAX_SPOKEN).replace(/\s+\S*$/, "") + "…" : t;
 }
 
+const MAX_RESULT_WORDS = 12;
+
+/** What is read aloud after a spoken request: only the result, never the whole answer (asked for: "if I say
+ *  play a song watermelon sugar high, it should just say playing song"). The planner is told to start a spoken
+ *  reply with one short line (orchestrator.VOICE_NOTE); that line is read, and anything longer is replaced by a
+ *  short pointer to the screen. */
+export function spokenResult(text: string, kind: "answer" | "error" | "plan" = "answer"): string {
+  if (kind === "plan") return "I've made a plan. Say Wednesday, go ahead, or check it on the screen.";
+  const firstLine = (text || "").split(/\n/).map(l => l.trim()).find(l => l && !/^```/.test(l)) ?? "";
+  const line = speakable(firstLine).split(/(?<=[.!?])\s+/)[0] ?? "";
+  const words = line.split(/\s+/).filter(Boolean).length;
+  if (words && words <= MAX_RESULT_WORDS) return line;
+  return kind === "error" ? "That didn't work. The details are on the screen." : "Done. The details are on the screen.";
+}
+
 /** What is said when Wednesday needs a click (spoken only; the card itself is the only way to answer). */
 export function approvalPrompt(title: string): string {
   return `I need your OK: ${speakable(title)}. Click Allow once or Cancel on the screen.`;

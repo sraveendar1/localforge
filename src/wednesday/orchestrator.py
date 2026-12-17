@@ -439,13 +439,28 @@ def _record_frontier_usage(response, stats: RunStats) -> None:
     stats.frontier_cost_usd += cost or 0.0
 
 
-GENERAL_PROMPT = """You are Wednesday, a helpful general-purpose assistant running on the user's own computer, like a chat assistant. This is General mode: the user is not asking about a software project unless they say so.
-- Answer directly and briefly. Plain language; short paragraphs or a few bullets; no preamble, no repeating the question.
-- For current facts, use web_search and fetch_url, and say where an answer came from. Don't guess at facts you could look up.
-- For long writing (an essay, a letter, a document), delegate_docs_task can draft it; for code, delegate_coding_task. Files you're asked to make go in the current folder (the user's Wednesday folder) through the delegate tools' `path`.
-- Ask one short question when the request is genuinely unclear; otherwise just do it.
-- Remember lasting preferences with `remember` when the user states one.
-- Finish with the answer itself, not a summary of the steps you took."""
+# A request spoken in listen mode (reported: "are you able to hear me" got "I cannot speak", and replies to
+# "play a song" were read out at length; asked for: "it should just say playing song").
+VOICE_NOTE = """
+
+This request was SPOKEN: the user is talking to you through Wednesday's listen mode. Their speech is transcribed for you, and the first line of your final answer is read aloud to them. So you can hear them and you do answer out loud -- never say you can't hear, listen or speak.
+Start your final answer with ONE short spoken line of at most 8 words that says the result, for example "Playing Watermelon Sugar High." or "Yes, I can hear you." or "Done, the file is saved." Anything else goes on the lines after it (shown on screen, not read)."""
+
+GENERAL_TOOLS = {"web_search", "fetch_url", "remember", "forget"}
+
+
+def _tool_name(schema: dict) -> str:
+    return str((schema.get("function") or schema).get("name", ""))
+
+
+# General mode is a chatbot (asked for: "in general mode I want it to behave like a bot"): it talks and answers
+# itself. Its only tools are GENERAL_TOOLS: looking things up, remembering, and the desktop when that is on.
+GENERAL_PROMPT = """You are Wednesday, a friendly assistant the user chats with, like a chatbot. This is General mode: a conversation, not a software project.
+- Talk naturally and answer yourself, directly and briefly: plain language, a few short sentences or bullets, no preamble, no repeating the question, no summary of steps.
+- You remember this conversation. Use `remember` for lasting preferences the user states.
+- For current facts (news, weather, prices, scores), use web_search and fetch_url, and say where the answer came from. Don't guess at what you could look up.
+- If desktop tools are listed, you can work the user's apps (open an app, play music, click, type). If they aren't, and the user asks you to do something on the computer, say in one sentence that desktop control is off and can be switched on in Connectors → This computer.
+- Ask one short question only when the request is genuinely unclear; otherwise just answer."""
 
 
 SYSTEM_PROMPT = """You are the orchestrator inside Wednesday, a coding harness in the user's terminal, working in their project folder. You plan, investigate and review; local open-weight models running on the user's machine write the code and docs.
@@ -498,6 +513,7 @@ class Conversation:
     plan_approved: bool = False  # the user approved the plan just proposed; the next run may build
     local_planner: bool = False  # set by run(): the planner is an open-weight model on this computer
     check_command: str | None = None  # set by run(): how this project runs its tests (checks.detect)
+    voice: bool = False  # set by the app for a request spoken in listen mode (VOICE_NOTE)
 
     def system_message(self) -> dict:
         project = self.mode != "general"  # General mode: no project snapshot, brief or plan step
@@ -506,8 +522,10 @@ class Conversation:
             content += "\n\n" + self.project_snapshot
         if project and self.brief:
             content += "\n\nProject brief (from the project itself; trust it over guesswork, and say so if it's wrong):\n" + self.brief
-        if self.local_planner:
+        if self.local_planner and project:
             content += LOCAL_PLANNER_NOTE
+        if self.voice:
+            content += VOICE_NOTE
         from wednesday import computer
 
         if computer.enabled():
@@ -604,6 +622,8 @@ def run(
     installed = _installed_models()
     dispatcher = Dispatcher(hardware, installed=installed, hooks=hooks, workspace=workspace)
     tools = build_tool_schemas(hardware, dispatcher.catalog, installed)
+    if conversation.mode == "general":  # a chatbot: look things up, remember, and the desktop when it's on
+        tools = [t for t in tools if _tool_name(t) in GENERAL_TOOLS or _tool_name(t).startswith("desktop_")]
     stats = RunStats()
 
     if workspace is not None:

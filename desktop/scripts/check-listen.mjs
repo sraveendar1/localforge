@@ -2,7 +2,7 @@
 //   node --experimental-strip-types --test scripts/check-listen.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseHeard, isListenModeOn, speakable, approvalPrompt } from "../src/voicePhrases.ts";
+import { parseHeard, isListenModeOn, speakable, approvalPrompt, spokenResult } from "../src/voicePhrases.ts";
 
 test("switching listen mode on and off", () => {
   assert.equal(parseHeard("Listen mode on").kind, "on");
@@ -42,4 +42,12 @@ test("replies are shortened for speaking", () => {
   assert.ok(speakable("word ".repeat(200)).length <= 301);
   assert.equal(speakable("```\nonly code\n```"), "");
   assert.match(approvalPrompt("Click button “Add to cart” in Safari"), /Click Allow once or Cancel/);
+});
+
+test("after a spoken request only the result is read", () => {
+  assert.equal(spokenResult("Playing Watermelon Sugar High.\nI opened Spotify, searched and pressed play."), "Playing Watermelon Sugar High.");
+  assert.equal(spokenResult("Yes, I can hear you."), "Yes, I can hear you.");
+  assert.equal(spokenResult("I opened Spotify, searched for Watermelon Sugar High by Harry Styles in the search box and started it playing for you"), "Done. The details are on the screen.");
+  assert.ok(spokenResult("## Proposed plan\n1. x", "plan").startsWith("I've made a plan"));
+  assert.equal(spokenResult("Traceback (most recent call last): a very long error that goes on and on and on and on", "error"), "That didn't work. The details are on the screen.");
 });

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ModeSwitch } from "./ModeSwitch";
 import { ListenBadge, useListenMode } from "./ListenMode";
-import { approvalPrompt, parseHeard } from "./voicePhrases";
+import { approvalPrompt, parseHeard, spokenResult } from "./voicePhrases";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { ask, open } from "@tauri-apps/plugin-dialog";
@@ -310,14 +310,17 @@ function App() {
 
   // Listen mode: "Wednesday, ..." is sent as if typed; the reply to a spoken request is read aloud.
   const voiceTurn = useRef(false);
+  const planPendingRef = useRef(false);
+  planPendingRef.current = chat.planPending;
   const listen = useListenMode({
     onCommand: text => {
       if (!chat.connected || chat.trustRequired) { listen.speak("Open a project first."); return; }
       voiceTurn.current = true;
       setChat(s => addUserMessage(s, text));
-      send({ type: "user_message", text });
+      send({ type: "user_message", text, voice: true });
     },
     onStop: () => send({ type: "cancel" }),
+    planPending: () => planPendingRef.current,
   });
   useEffect(() => { if (chat.listenRequest) listen.setOn(chat.listenRequest.enabled); /* eslint-disable-next-line */ }, [chat.listenRequest?.n]);
   useEffect(() => { if (listen.error) setNotice(listen.error); }, [listen.error]);
@@ -326,7 +329,7 @@ function App() {
     if (wasRunning.current && !chat.running && voiceTurn.current) {
       voiceTurn.current = false;
       const last = [...chat.messages].reverse().find(m => m.role === "assistant" || m.role === "error" || m.role === "attention");
-      if (last?.text) listen.speak(last.text);
+      if (last?.text) listen.speak(spokenResult(last.text, chat.planPending ? "plan" : last.role === "assistant" ? "answer" : "error"));
     }
     wasRunning.current = chat.running;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -706,7 +709,7 @@ function App() {
         </main>
         {/* Requested order: Overall goal, pending task (plan), active LLMs, usage and cost. */}
         {expanded !== "left" && <RightPanel open={rightOpen} onToggle={toggleRight} layout={sideLayout("right")}>
-          <Curtain title="Overall goal"><GoalPanel memory={chat.memory} onItem={(action, index) => send({ type: "memory_item", action, index })} onGoal={text => send({ type: "goal_set", text })} /></Curtain>
+          {chat.mode !== "general" && <Curtain title="Overall goal"><GoalPanel memory={chat.memory} onItem={(action, index) => send({ type: "memory_item", action, index })} onGoal={text => send({ type: "goal_set", text })} /></Curtain>}
           <Curtain title="Plan"><TodoList todos={chat.todos} queued={chat.queue} /></Curtain>
           <Curtain title={chat.queue.length + chat.pendingNotes.length ? `Queue (${chat.queue.length + chat.pendingNotes.length})` : "Queue"}>
             <div data-testid="queue-panel">

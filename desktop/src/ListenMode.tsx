@@ -46,7 +46,9 @@ export type Listen = {
   speak: (text: string) => void;
 };
 
-export function useListenMode({ onCommand, onStop }: { onCommand: (text: string) => void; onStop: () => void }): Listen {
+// `planPending`: a proposed plan is waiting. "Wednesday, go ahead" then approves the plan (it's a reply in the chat,
+// like typing it); approval cards for changes, commands and clicks stay click-only.
+export function useListenMode({ onCommand, onStop, planPending }: { onCommand: (text: string) => void; onStop: () => void; planPending?: () => boolean }): Listen {
   const [state, setState] = useState<ListenState>(() => (load(AT_LAUNCH) && makeRecognizer() ? "armed" : "off"));
   const [error, setError] = useState("");
   const [atLaunch, setAtLaunch] = useState(() => load(AT_LAUNCH));
@@ -55,8 +57,8 @@ export function useListenMode({ onCommand, onStop }: { onCommand: (text: string)
   const speakingRef = useRef(false);
   const endsRef = useRef<number[]>([]);
   const awaitTimer = useRef<number | undefined>(undefined);
-  const handlers = useRef({ onCommand, onStop });
-  handlers.current = { onCommand, onStop };
+  const handlers = useRef({ onCommand, onStop, planPending });
+  handlers.current = { onCommand, onStop, planPending };
 
   const go = useCallback((next: ListenState) => { stateRef.current = next; setState(next); }, []);
 
@@ -100,7 +102,9 @@ export function useListenMode({ onCommand, onStop }: { onCommand: (text: string)
       case "off": go(load(AT_LAUNCH) ? "armed" : "off"); speak("Listen mode off.", true); return;
       case "on": speak("Listen mode is already on.", true); return;
       case "stop": handlers.current.onStop(); speak("Stopping.", true); return;
-      case "approve_by_voice": speak(VOICE_APPROVAL_REFUSED); return;
+      case "approve_by_voice":
+        if (handlers.current.planPending?.()) { handlers.current.onCommand("Go ahead"); return; }
+        speak(VOICE_APPROVAL_REFUSED); return;
       case "wake":
         go("awaiting");
         window.clearTimeout(awaitTimer.current);

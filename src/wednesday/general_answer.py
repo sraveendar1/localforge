@@ -89,9 +89,14 @@ def answer(question: str, conversation, dispatcher, force: bool = False) -> tupl
     if recent := _recent(conversation.messages):
         parts.append(f"Recent conversation:\n{recent}")
     context = "\n\n".join(parts)[:MAX_CONTEXT_CHARS] or "(nothing is known about this project yet)"
+    voice = (
+        "The question was SPOKEN through Wednesday's listen mode: you hear the user (their speech is transcribed) "
+        "and the first line of your answer is read aloud, so never say you can't hear or speak. Start with one "
+        "short line of at most 8 words.\n" if getattr(conversation, "voice", False) else "")
+    about = "" if getattr(conversation, "mode", "project") == "general" else " about their software project"
     prompt = (
-        "You answer the user's question about their software project, plainly, in a few short paragraphs at most, "
-        "using ONLY the information below. Don't invent file contents, commands or facts.\n"
+        f"You answer the user's question{about}, plainly, in a few short paragraphs at most, "
+        "using ONLY the information below. Don't invent file contents, commands or facts.\n" + voice +
         f"If the information below isn't enough to answer correctly (the answer needs a file read, a command run, "
         f"the internet, or a change made), reply with exactly {DECLINE} and nothing else.\n\n"
         f"{context}\n\nQuestion: {question.strip()}\n\nAnswer:"

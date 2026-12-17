@@ -280,9 +280,8 @@ def _render_parts(messages: list[dict], tools: list[dict]) -> tuple[str, str]:
         (str(system[0].get("content")) + "\n\n" if system else "")
         + "Decide the next step. For a plain conversational message, just answer it "
         "yourself in final_answer -- you're still a normal, capable assistant for that, "
-        "not only a router to these tools. The list below is only what's available for "
-        "building, changing, or investigating the project; it's not everything you know "
-        "or can discuss.\n\n"
+        "not only a router to these tools. The list below is only "
+        "what you can do beyond talking; it's not everything you know or can discuss.\n\n"
         "Available tools (arguments marked ? are optional):\n"
         + ("\n".join(tool_lines) if tool_lines else "(none)")
     )

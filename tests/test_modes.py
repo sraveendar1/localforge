@@ -29,7 +29,7 @@ def test_general_mode_has_no_project_focus():
     conv = Conversation(project_snapshot="Project folder: /x", brief="## What this project is\nA shop.", mode="general")
     conv.plan_required = True
     text = conv.system_message()["content"]
-    assert text.startswith("You are Wednesday, a helpful general-purpose assistant")
+    assert text.startswith("You are Wednesday, a friendly assistant the user chats with")
     assert "Project folder: /x" not in text and "A shop." not in text and "Proposed plan" not in text
     conv.mode = "project"
     assert "Project folder: /x" in conv.system_message()["content"]
@@ -74,3 +74,43 @@ def test_the_chat_folder_is_never_created_just_by_asking(tmp_path, monkeypatch):
     monkeypatch.setenv("WEDNESDAY_CHAT_DIR", str(tmp_path / "chats"))
     assert not config.chat_dir().exists()
     assert config.chat_dir(create=True).is_dir()
+
+
+def test_general_mode_is_a_chatbot_with_only_lookup_memory_and_desktop_tools(monkeypatch):
+    # asked for: "in general mode I want it to behave like a bot"
+    from wednesday import orchestrator
+
+    seen = {}
+
+    def fake_complete(model, messages, tools, **kw):
+        seen["tools"] = sorted(orchestrator._tool_name(t) for t in tools)
+        seen["system"] = messages[0]["content"]
+        raise orchestrator.OrchestrationError("stop here")
+
+    monkeypatch.setattr(orchestrator, "_call_frontier", lambda orch, hooks, messages, tools, *a, **k: fake_complete(None, messages, tools))
+    conv = Conversation(mode="general")
+    try:
+        orchestrator.run("hello", "claude-opus-5", conversation=conv)
+    except Exception:
+        pass
+    assert set(seen["tools"]) <= {"web_search", "fetch_url", "remember", "forget"} | {t for t in seen["tools"] if t.startswith("desktop_")}
+    assert "web_search" in seen["tools"] and not any(t.startswith("delegate_") or t in ("run_command", "edit_file") for t in seen["tools"])
+    assert "like a chatbot" in seen["system"]
+
+
+def test_a_spoken_request_is_told_it_can_be_heard_and_to_lead_with_the_result(tmp_path):
+    # reported: "are you able to hear me" got "I cannot speak"; asked for: "it should just say playing song"
+    convs = []
+
+    def run_fn(text, model, **kw):
+        convs.append((kw["conversation"].voice, kw["conversation"].system_message()["content"]))
+        return RunResult(answer="Yes, I can hear you.", stats=RunStats())
+
+    server, out = _server(config.chat_dir(create=True), run_fn, mode="general")
+    server.handle({"type": "user_message", "text": "Are you able to hear me", "voice": True})
+    server._worker.join(5)
+    server.handle({"type": "user_message", "text": "What time is it"})
+    server._worker.join(5)
+    (spoken, system), (typed, _) = convs
+    assert spoken and "never say you can't hear" in system and "Playing Watermelon Sugar High." in system
+    assert not typed  # a typed message isn't treated as spoken

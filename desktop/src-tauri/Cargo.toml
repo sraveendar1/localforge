@@ -1,6 +1,6 @@
 [package]
 name = "wednesday-desktop"
-version = "20261217.1.0"
+version = "20261217.2.0"
 description = "Wednesday desktop app"
 authors = ["Sanjay Raveendar"]
 edition = "2021"

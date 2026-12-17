@@ -913,6 +913,7 @@ class StdioServer:
             self.scratch_root = self._scratchpad.root
         self.conversation = conversation if conversation is not None else Conversation(memory=memory.load(self.root), facts=memory.facts_for_prompt(self.root))
         self.mode = mode if mode in config.MODES else "project"
+        self._voice_texts: set[str] = set()
         try:
             self.conversation.mode = self.mode
         except AttributeError:  # a stand-in conversation in tests
@@ -1065,6 +1066,12 @@ class StdioServer:
         if notes:
             text = "\n".join([NOTE_PREFIX + note for note in notes]) + "\n" + text
         self._carried_notes = list(notes)  # a resumed step-by-step build doesn't read `text`: it gets them this way
+        spoken = any(t in text for t in self._voice_texts)
+        self._voice_texts.clear()
+        try:
+            self.conversation.voice = spoken
+        except AttributeError:  # a stand-in conversation in tests
+            pass
         workspace = Workspace(self.root, approver=self.approve, scratch=self.scratch_root)
         try:
             if not self.frontier_model:
@@ -1631,6 +1638,8 @@ class StdioServer:
             if not message.get("_god") and not text.startswith("/"):
                 self._god_recoveries = 0  # a request from the user: GodMode's recovery budget starts again
             image = _parse_image(message.get("image"))
+            if message.get("voice") and text:
+                self._voice_texts.add(text)  # spoken in listen mode: its run gets orchestrator.VOICE_NOTE
             if not text:
                 self.emit("error", message="Empty message.")
             elif text.startswith("/") and len(text) > 1:
