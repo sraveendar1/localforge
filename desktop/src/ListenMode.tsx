@@ -75,7 +75,7 @@ export function useListenMode({ onCommand, onStop }: { onCommand: (text: string)
   const heard = useCallback((phrase: string) => {
     const now = stateRef.current;
     if (now === "armed") {  // at launch only "listen mode on" does anything
-      if (isListenModeOn(phrase)) { go("on"); speak("Listening. Say Wednesday, then what you want."); }
+      if (isListenModeOn(phrase)) { go("on"); speak("Listening."); }
       return;
     }
     const meaning = parseHeard(phrase, now === "awaiting");
@@ -89,7 +89,8 @@ export function useListenMode({ onCommand, onStop }: { onCommand: (text: string)
         go("awaiting");
         window.clearTimeout(awaitTimer.current);
         awaitTimer.current = window.setTimeout(() => { if (stateRef.current === "awaiting") go("on"); }, AWAIT_MS);
-        speak("Yes?");
+        // No spoken "Yes?": the microphone is off while Wednesday speaks, so the request said right after
+        // the name was lost and had to be repeated (reported). The badge shows "Yes?…" instead.
         return;
       case "command": handlers.current.onCommand(meaning.text); return;
       default: return;
@@ -146,7 +147,7 @@ export function useListenMode({ onCommand, onStop }: { onCommand: (text: string)
       if (!makeRecognizer()) { setError("Voice isn't available in this window. Use the system's dictation (press Fn twice) instead."); return; }
       save(AT_LAUNCH, true); setAtLaunch(true);  // from now on, "listen mode on" works right after launch
       go("on");
-      speak("Listening. Say Wednesday, then what you want.");
+      speak("Listening.");
     } else {
       go(load(AT_LAUNCH) ? "armed" : "off");
       speak("Listen mode off.");

@@ -878,6 +878,12 @@ def _desktop_stop(on: bool) -> None:
 
     (computer.STOP.set if on else computer.STOP.clear)()
 
+
+def _short(text: str, limit: int = 90) -> str:
+    """One line, cut at a word."""
+    line = " ".join(str(text).split())
+    return line if len(line) <= limit else line[:limit].rsplit(" ", 1)[0] + "…"
+
 class StdioServer:
     def __init__(self, root: Path, frontier_model: str, cli_provider: str | None = None,
                  out: IO[str] | None = None, inp: IO[str] | None = None,
@@ -1441,9 +1447,7 @@ class StdioServer:
                 note = f"✕ The checks fail and the fix attempt stopped: {exc}"
                 break
             _add_stats(stats, getattr(fix, "stats", None))
-        if note:
-            self.emit("system_text", text=note.split("\n", 1)[0])
-        return answer + ("\n\n" + note if note else "")
+        return answer + ("\n\n" + note if note else "")  # said once, in the answer (not also as its own line)
 
     def _local_planner(self) -> bool:
         return bool(self.frontier_model) and self.frontier_model.startswith(local_transport.PREFIXES)
@@ -1471,11 +1475,12 @@ class StdioServer:
             with todos_lock:
                 todos[step.number]["status"] = "completed" if state == "completed" else ("pending" if state == "failed" else "in_progress")
                 self._on_todos([todos[n] for n in sorted(todos)])
-            if state == "in_progress":
-                # a retry says which attempt it is and why, instead of repeating the same line
-                self.emit("system_text", text=f"Step {step.number} of {len(steps)}: {step.title}" + (f" ({text})" if text else ""))
+            # The Plan panel shows each step's progress, so the chat only gets a retry and the outcome, one
+            # short line each (reported: "the output is repeated and is very long").
+            if state == "in_progress" and text:
+                self.emit("system_text", text=f"Step {step.number} of {len(steps)}: {text}")
             elif state == "completed":
-                self.emit("system_text", text=f"✓ Step {step.number} done. {text}")
+                self.emit("system_text", text=f"✓ Step {step.number} of {len(steps)}: {_short(step.title)}")
             elif state == "failed":
                 self.emit("system_text", text=f"✕ Step {step.number} didn't work: {text}")
 
@@ -1510,7 +1515,9 @@ class StdioServer:
         if failed is None:
             answer = f"Built the plan: all {len(steps)} steps are done.\n\n" + "\n".join(lines)
             self._stepwise_resume = None
-            answer = self._verify_and_fix(answer, total, workspace)
+            shown = self._verify_and_fix(f"Built the plan: all {len(steps)} steps are done.", total, workspace)
+            check = shown.partition("\n\n")[2]  # the checks' outcome, if they ran
+            answer += "\n\n" + check if check else ""
         else:
             lines.append(f"✕ {failed.step.number}. {failed.step.title} — {failed.error}")
             lines += [f"○ {s.number}. {s.title} (not started)" for s in left]
@@ -1525,8 +1532,8 @@ class StdioServer:
                 card = (f"“{failed.step.title}” still failed after {failed.attempts} tries, including a diagnosis and a "
                         "different approach each time (listed below). Nothing was built on top of it. Continue tries again "
                         "from what was learned; or tell me what to do differently.")
-            answer = (head + " Say \"continue\" to pick up at it, or tell me what to change.\n\n"
-                      + ("What was tried:\n" + tried + "\n\n" if tried else "") + "\n".join(lines))
+            shown = head + " Say \"continue\" to pick up at it, or tell me what to change."  # the card has the details
+            answer = (shown + "\n\n" + ("What was tried:\n" + tried + "\n\n" if tried else "") + "\n".join(lines))
             self._stepwise_resume = (plan, failed.step.number, finished)
             self._attention("step_failed", f"Step {failed.step.number} of {len(steps)} couldn't be finished",
                             card, tried or failed.error,
@@ -1534,8 +1541,8 @@ class StdioServer:
                              {"label": "Skip it and go on", "message": f"Skip step {failed.step.number} and build the rest of the plan."}])
         if base.messages:
             base.messages.append({"role": "user", "content": STEPWISE_TEXT})
-            base.messages.append({"role": "assistant", "content": answer})
-        return RunResult(answer=answer, stats=total)
+            base.messages.append({"role": "assistant", "content": answer})  # the full account, for follow-ups
+        return RunResult(answer=shown, stats=total)  # what the person reads: short; steps are in the Plan panel and summary
 
     def _handle_midrun_message(self, text: str, image: dict | None) -> None:
         """A message sent while a task runs. A nudge or question reaches the running

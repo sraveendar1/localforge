@@ -17,7 +17,7 @@ export type Heard =
 const NAME = "(?:wednesday|wensday|wendsday|wednes day|whens day|when's day|wednesdays)";
 // The wake word is the name at the START of a phrase ("Wednesday, open Safari"); "hey"/"ok" before it is
 // fine. Anywhere else ("let's meet on Wednesday") it's ordinary talk and ignored.
-const WAKE = new RegExp(`^(?:(?:hey|hi|hay|ok|okay|so|um|uh)[\\s,.!]*)?${NAME}\\b[\\s,.!:?]*`, "i");
+const WAKE = new RegExp(`^(?:(?:hey|hi|hay|ok|okay|so|um|uh|and|oh|please)[\\s,.!]*){0,2}${NAME}\\b[\\s,.!:?]*`, "i");
 const ON = /\blisten(?:ing)? mode on\b|\bstart listening\b|\bturn on listen(?:ing)? mode\b/i;
 const OFF = /\blisten(?:ing)? mode off\b|\bstop listening\b|\bturn off listen(?:ing)? mode\b/i;
 const STOP = /^(?:please\s+)?(?:stop|cancel|abort|halt|never ?mind)(?:\s+(?:it|that|now|the task))?[\s.!]*$/i;
